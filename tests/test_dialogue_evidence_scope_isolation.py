@@ -37,8 +37,8 @@ def _mixed_dialogue_session():
                     "exchange_index": 3,
                     "context_kind": "work",
                     "conversation_domain": "work",
-                    "user": "نفذ أمر صيانة قاعدة البيانات التجريبية.",
-                    "assistant": "تم تجهيز أمر صيانة قاعدة البيانات التجريبية.",
+                    "user": "نفذ عملية أرشفة سجلات القمر الصناعي.",
+                    "assistant": "تم تجهيز عملية أرشفة سجلات القمر الصناعي.",
                 },
                 {
                     "session_id": session_id,
@@ -46,8 +46,8 @@ def _mixed_dialogue_session():
                     "exchange_index": 4,
                     "context_kind": "system",
                     "conversation_domain": "system",
-                    "user": "افحص حالة تشغيل النظام الداخلي.",
-                    "assistant": "حالة النظام مستقرة.",
+                    "user": "تحقق من حساس الحرارة في المحطة الفضائية.",
+                    "assistant": "حساس الحرارة في المحطة الفضائية يعمل بصورة مستقرة.",
                 },
                 {
                     "session_id": session_id,
@@ -81,10 +81,10 @@ def test_saved_dialogue_retrieval_cannot_return_work_or_system_exchanges():
     session = _mixed_dialogue_session()
 
     work_evidence = retrieve_dialogue_evidence(
-        session, "أمر صيانة قاعدة البيانات التجريبية"
+        session, "أرشفة سجلات القمر الصناعي"
     )
     system_evidence = retrieve_dialogue_evidence(
-        session, "حالة تشغيل النظام الداخلي"
+        session, "حساس الحرارة في المحطة الفضائية"
     )
     dialogue_evidence = retrieve_dialogue_evidence(
         session, "الحضارة الرافدية وتاريخ مدنها"

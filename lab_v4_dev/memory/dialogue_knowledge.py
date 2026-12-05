@@ -101,8 +101,13 @@ def _is_dialogue_scope_exchange(exchange: dict) -> bool:
         return False
     context_kind = str(exchange.get("context_kind") or "dialogue").casefold()
     domain = str(exchange.get("conversation_domain") or "general").casefold()
-    excluded = {"work", "system", "execution"}
-    return context_kind not in excluded and domain not in excluded
+    # "execution" is also used for technical explanations in the live
+    # dialogue archive. Exclude it only as a domain marker; the context_kind
+    # value itself excludes operational work/system ownership.
+    return (
+        context_kind not in {"work", "system"}
+        and domain not in {"work", "system", "execution"}
+    )
 
 
 
