@@ -49,6 +49,8 @@ jobs:
             tests/test_dialogue_restore_persistence.py \
             tests/test_dialogue_temporal_provenance.py \
             tests/test_evidence_retriever_scopes.py \
+            tests/test_dialogue_evidence_scope_isolation.py \
+            tests/test_unknown_intent_route_fails_closed.py \
             tests/test_normalized_conversation_fts.py \
             tests/test_saved_dialogue_evidence_followup.py \
             tests/test_saved_session_summary_routing.py \
