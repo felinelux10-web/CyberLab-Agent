@@ -90,6 +90,21 @@ def _is_retrieval_control_exchange(exchange: dict) -> bool:
     ))
 
 
+def _is_dialogue_scope_exchange(exchange: dict) -> bool:
+    """Keep work/system/execution records out of dialogue evidence and analysis.
+
+    Older archives may not carry these fields; missing values retain the
+    historical dialogue/general defaults. Technical subject matter remains
+    valid dialogue and is deliberately not excluded.
+    """
+    if not isinstance(exchange, dict):
+        return False
+    context_kind = str(exchange.get("context_kind") or "dialogue").casefold()
+    domain = str(exchange.get("conversation_domain") or "general").casefold()
+    excluded = {"work", "system", "execution"}
+    return context_kind not in excluded and domain not in excluded
+
+
 
 def _nested_dialogue_archive_has_provenance(dialogue: dict, nested_session_id: str) -> bool:
     """Validate a nested DialogueMemory archive when checkpoint IDs differ.
@@ -151,10 +166,17 @@ def _exchange_archive(data: dict) -> tuple[str, list[dict]]:
             item_id = str(item.get("session_id") or "").strip()
             if item_id and item_id != session_id:
                 continue
+            response_status = str(
+                item.get("response_status") or item.get("status") or ""
+            ).casefold()
             if (
-                item.get("recall_only")
+                not _is_dialogue_scope_exchange(item)
+                or item.get("recall_only")
                 or item.get("state_boundary_only")
                 or item.get("response_failed")
+                or response_status in {
+                    "needs_clarification", "error", "failed", "denied", "unsupported",
+                }
                 or _is_retrieval_control_exchange(item)
             ):
                 continue
@@ -506,7 +528,11 @@ def _raw_exchange_archive(data: dict) -> tuple[str, list[dict]]:
     def completed_records(archive):
         records = []
         for item in (archive if isinstance(archive, list) else []):
-            if not isinstance(item, dict) or item.get("state_boundary_only"):
+            if (
+                not isinstance(item, dict)
+                or item.get("state_boundary_only")
+                or not _is_dialogue_scope_exchange(item)
+            ):
                 continue
             item_session_id = str(item.get("session_id") or "").strip()
             if item_session_id and item_session_id != session_id:
@@ -548,7 +574,11 @@ def _raw_exchange_archive(data: dict) -> tuple[str, list[dict]]:
     ordered_records = [(index, item) for index, item in enumerate(completed)]
     source_order = len(ordered_records)
     for item in failed_archive:
-        if not isinstance(item, dict) or item.get("state_boundary_only"):
+        if (
+            not isinstance(item, dict)
+            or item.get("state_boundary_only")
+            or not _is_dialogue_scope_exchange(item)
+        ):
             continue
         item_session_id = str(item.get("session_id") or "").strip()
         if item_session_id and item_session_id != session_id:
