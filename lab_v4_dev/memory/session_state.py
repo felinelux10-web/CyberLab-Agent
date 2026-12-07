@@ -98,15 +98,13 @@ def get_recent_sessions(limit: int | None = MAX_RECENT_SESSIONS) -> list:
 
 
 def _recover_truncated_session_index(entries: list) -> list:
-    """Recover entries evicted by the legacy 100-session index cap.
+    """Reconcile missing index entries from durable per-session detail files.
 
-    Detail files are the durable per-session records. Recovery is limited
-    to legacy capped indexes and cached against the details-directory
-    signature, so newly appearing files trigger a retry without repeated scans.
+    This repairs both legacy 100-session truncation and interrupted detail/index
+    writes. A cached directory signature avoids repeated scans while unchanged;
+    newly appearing or replaced detail files trigger another reconciliation.
     """
     global _SESSION_INDEX_RECOVERY_ATTEMPTED, _SESSION_INDEX_RECOVERY_SIGNATURE
-    if len(entries) < 100:
-        return entries
     try:
         details_dir = _details_dir()
         detail_filenames = os.listdir(details_dir)
@@ -199,8 +197,8 @@ def get_session_index() -> list:
     """Load the complete unique session index without transcript payloads.
 
     Stored order is the stable numbering contract. Legacy duplicate IDs are
-    merged in place; old entries evicted by the former 100-record cap are
-    recovered from their per-session detail files when available.
+    merged in place; missing entries are reconciled from per-session detail
+    files, including records lost to the former 100-entry cap or partial writes.
     """
     try:
         with open(_archive_file(), encoding="utf-8") as f:

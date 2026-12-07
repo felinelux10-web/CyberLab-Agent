@@ -572,3 +572,52 @@ def test_append_only_dialogue_merge_reconciles_regenerated_id_by_exchange_index(
 
     assert len(merged) == 1
     assert merged[0]["exchange_index"] == 7
+
+
+
+def test_session_index_recovers_late_orphan_detail_below_legacy_cap(tmp_path, monkeypatch):
+    archive_path = tmp_path / "session_archive.json"
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
+    existing = [
+        {
+            "session_id": f"existing-{number}",
+            "created_at": f"2026-11-0{number}T00:00:00",
+            "title": f"جلسة موجودة {number}",
+            "session_type": "dialogue",
+        }
+        for number in (1, 2)
+    ]
+    archive_path.write_text(
+        json.dumps(existing, ensure_ascii=False), encoding="utf-8"
+    )
+    monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_SIGNATURE", None)
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.intelligence.atomic_write_json",
+        lambda path, value: open(path, "w", encoding="utf-8").write(
+            json.dumps(value, ensure_ascii=False)
+        ),
+    )
+
+    initial_index = session_state.get_session_index()
+    assert len(initial_index) == 2
+
+    orphan = {
+        "session_id": "orphan-detail-session",
+        "created_at": "2026-11-03T00:00:00",
+        "title": "جلسة فقدت من الفهرس",
+        "session_type": "dialogue",
+    }
+    (details_dir / "orphan-detail-session.json").write_text(
+        json.dumps(orphan, ensure_ascii=False), encoding="utf-8"
+    )
+
+    recovered_index = session_state.get_session_index()
+
+    assert len(recovered_index) == 3
+    assert [item["session_id"] for item in recovered_index] == [
+        "existing-1", "existing-2", "orphan-detail-session",
+    ]
