@@ -291,20 +291,28 @@ class TurnLifecycle:
     max_iterations: int = 8
 
     def __post_init__(self) -> None:
-        if not str(self.request_id).strip():
-            raise ValueError("request_id must be non-empty")
-        if self.phase not in TURN_PHASES:
+        if not isinstance(self.request_id, str) or not self.request_id.strip():
+            raise ValueError("request_id must be a non-empty string")
+        if not isinstance(self.phase, str) or self.phase not in TURN_PHASES:
             raise ValueError(f"invalid turn phase: {self.phase}")
-        if isinstance(self.iteration, bool) or int(self.iteration) < 0:
+        if (
+            isinstance(self.iteration, bool)
+            or not isinstance(self.iteration, int)
+            or self.iteration < 0
+        ):
             raise ValueError("iteration must be a non-negative integer")
-        if isinstance(self.max_iterations, bool) or int(self.max_iterations) < 1:
+        if (
+            isinstance(self.max_iterations, bool)
+            or not isinstance(self.max_iterations, int)
+            or self.max_iterations < 1
+        ):
             raise ValueError("max_iterations must be a positive integer")
-        if int(self.iteration) > int(self.max_iterations):
+        if self.iteration > self.max_iterations:
             raise ValueError("iteration cannot exceed max_iterations")
 
     def transition(self, next_phase: str) -> "TurnLifecycle":
         """Return the next state or reject an invalid/late transition."""
-        if next_phase not in TURN_PHASES:
+        if not isinstance(next_phase, str) or next_phase not in TURN_PHASES:
             raise ValueError(f"invalid turn phase: {next_phase}")
         if next_phase not in _TURN_TRANSITIONS[self.phase]:
             raise ValueError(

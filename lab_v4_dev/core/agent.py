@@ -324,6 +324,10 @@ class Agent:
         )
         try:
             result = self.conv_manager.process(request.raw_text)
+        except KeyboardInterrupt:
+            # A user interrupt is a terminal cancellation, not a successful turn.
+            self._last_turn_lifecycle = turn.transition("aborted")
+            raise
         except Exception:
             self._last_turn_lifecycle = turn.transition("error")
             raise

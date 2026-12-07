@@ -161,3 +161,58 @@ def test_agent_tracks_one_completed_turn_without_reinterpreting_result():
     assert result == {"status": "success", "text": "echo:hello"}
     assert agent._last_turn_lifecycle.phase == "completed"
     assert agent._last_turn_lifecycle.iteration == 0
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("iteration", True),
+        ("iteration", 1.5),
+        ("iteration", "1"),
+        ("max_iterations", False),
+        ("max_iterations", 2.5),
+        ("max_iterations", "2"),
+    ],
+)
+def test_turn_lifecycle_rejects_non_integer_budgets(field, value):
+    from lab_v4_dev.core.contracts import TurnLifecycle
+
+    with pytest.raises(ValueError):
+        TurnLifecycle(request_id="turn-invalid", **{field: value})
+
+
+def test_turn_lifecycle_requires_a_real_request_id_and_string_phase():
+    from lab_v4_dev.core.contracts import TurnLifecycle
+
+    with pytest.raises(ValueError, match="request_id"):
+        TurnLifecycle(request_id=None)
+    with pytest.raises(ValueError, match="request_id"):
+        TurnLifecycle(request_id="   ")
+    with pytest.raises(ValueError, match="invalid turn phase"):
+        TurnLifecycle(request_id="turn-invalid", phase=[])
+
+
+def test_agent_marks_keyboard_interrupt_as_aborted():
+    from types import SimpleNamespace
+
+    import pytest
+
+    from lab_v4_dev.core.agent import Agent
+
+    def interrupt(_text):
+        raise KeyboardInterrupt
+
+    agent = object.__new__(Agent)
+    agent.loop = object()
+    agent.state = SimpleNamespace(mode="normal")
+    agent.conv_manager = SimpleNamespace(process=interrupt)
+    agent.dialogue_memory = None
+    agent.memory = None
+    agent.context = None
+    agent.session = None
+
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("cancel this turn")
+
+    assert agent._last_turn_lifecycle.phase == "aborted"
