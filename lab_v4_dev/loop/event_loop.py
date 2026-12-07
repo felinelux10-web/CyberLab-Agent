@@ -123,26 +123,63 @@ class EventLoop:
         control = current_turn_control()
 
         for execution_request in requests:
-            if control is not None and control.cancelled:
-                return {
-                    "status": "aborted",
-                    "executed": False,
-                    "source": "turn_cancelled",
-                    "plan": plan.to_dict(),
-                    "results": results,
-                }
+            if control is not None:
+                if control.cancelled:
+                    status = "budget_exhausted" if control.budget_exhausted else "aborted"
+                    return {
+                        "status": status,
+                        "executed": False,
+                        "source": "turn_budget" if status == "budget_exhausted" else "turn_cancelled",
+                        "plan": plan.to_dict(),
+                        "results": results,
+                    }
+                if not control.begin_wait("tool_pending"):
+                    status = "budget_exhausted" if control.budget_exhausted else "aborted"
+                    return {
+                        "status": status,
+                        "executed": False,
+                        "source": "turn_budget" if status == "budget_exhausted" else "turn_cancelled",
+                        "plan": plan.to_dict(),
+                        "results": results,
+                    }
 
             result = self.executor.execute(execution_request)
             results.append(result.to_dict())
 
             if result.status == "aborted":
+                status = (
+                    "budget_exhausted"
+                    if control is not None and control.budget_exhausted
+                    else "aborted"
+                )
                 return {
-                    "status": "aborted",
+                    "status": status,
                     "executed": False,
-                    "source": "turn_cancelled",
+                    "source": "turn_budget" if status == "budget_exhausted" else "turn_cancelled",
                     "plan": plan.to_dict(),
                     "results": results,
                 }
+
+            if control is not None:
+                if control.cancelled:
+                    status = "budget_exhausted" if control.budget_exhausted else "aborted"
+                    return {
+                        "status": status,
+                        "executed": False,
+                        "source": "turn_budget" if status == "budget_exhausted" else "turn_cancelled",
+                        "plan": plan.to_dict(),
+                        "results": results,
+                    }
+                if control.remaining_ms() < 1 or not control.resume():
+                    status = "budget_exhausted" if control.budget_exhausted else "aborted"
+                    return {
+                        "status": status,
+                        "executed": False,
+                        "source": "turn_budget" if status == "budget_exhausted" else "turn_cancelled",
+                        "plan": plan.to_dict(),
+                        "results": results,
+                    }
+
             if result.status != "success":
                 return {
                     "status": result.status,
