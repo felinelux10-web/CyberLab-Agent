@@ -243,3 +243,32 @@ def test_agent_records_runtime_budget_exhaustion_as_terminal_phase():
 
     assert result["status"] == "budget_exhausted"
     assert agent._last_turn_lifecycle.phase == "budget_exhausted"
+
+
+
+def test_agent_enforces_deadline_for_local_turns_without_model_or_tool_wait(monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    from lab_v4_dev.core.agent import Agent
+    from lab_v4_dev.core.config import HARD_LIMITS
+
+    monkeypatch.setitem(HARD_LIMITS, "turn_timeout_sec", 0.01)
+
+    def slow_local_response(_text):
+        time.sleep(0.03)
+        return {"status": "success", "text": "late local response"}
+
+    agent = object.__new__(Agent)
+    agent.loop = object()
+    agent.state = SimpleNamespace(mode="normal")
+    agent.conv_manager = SimpleNamespace(process=slow_local_response)
+    agent.dialogue_memory = None
+    agent.memory = None
+    agent.context = None
+    agent.session = None
+
+    result = agent.run("local-only request")
+
+    assert result["status"] == "budget_exhausted"
+    assert agent._last_turn_lifecycle.phase == "budget_exhausted"
