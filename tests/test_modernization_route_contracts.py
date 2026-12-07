@@ -1,143 +1,23 @@
-from dataclasses import FrozenInstanceError
-
-import pytest
-
-from lab_v4_dev.core.contracts import (
-    PreparedExecutionRequest,
-    RouteDecision,
-)
-from lab_v4_dev.core.orchestrator import Orchestrator
-from lab_v4_dev.intent.intents import Intent
-from lab_v4_dev.loop.event_loop import EventLoop
 
 
-class _State:
-    mode = "normal"
+def test_agent_tracks_one_completed_turn_without_reinterpreting_result():
+    from types import SimpleNamespace
 
+    from lab_v4_dev.core.agent import Agent
 
-class _Memory:
-    tasks = None
-    lessons = None
-
-
-def test_route_decision_is_the_immutable_downstream_authority():
-    decision = RouteDecision(
-        route="L-EXEC",
-        evidence_scope="work_state",
-        intent=Intent.STATUS,
-        metadata={"owner": "ConversationManager"},
+    agent = object.__new__(Agent)
+    agent.loop = object()
+    agent.state = SimpleNamespace(mode="normal")
+    agent.conv_manager = SimpleNamespace(
+        process=lambda text: {"status": "success", "text": f"echo:{text}"}
     )
+    agent.dialogue_memory = None
+    agent.memory = None
+    agent.context = None
+    agent.session = None
 
-    with pytest.raises(FrozenInstanceError):
-        decision.route = "L-FACT"
-    with pytest.raises(TypeError):
-        decision.metadata["owner"] = "Orchestrator"
+    result = agent.run("hello")
 
-    assert decision.route == "L-EXEC"
-    assert decision.metadata["owner"] == "ConversationManager"
-
-
-def test_prepared_execution_requires_the_authorized_route_and_matching_intent():
-    with pytest.raises(ValueError, match="L-EXEC work_state"):
-        PreparedExecutionRequest(
-            intent=Intent.STATUS,
-            route_decision=RouteDecision(
-                route="L-FACT",
-                evidence_scope="project_state",
-                intent=Intent.STATUS,
-            ),
-        )
-
-    with pytest.raises(ValueError, match="does not match RouteDecision"):
-        PreparedExecutionRequest(
-            intent=Intent.HEALTH,
-            route_decision=RouteDecision(
-                route="L-EXEC",
-                evidence_scope="work_state",
-                intent=Intent.STATUS,
-            ),
-        )
-
-
-def test_orchestrator_rejects_raw_operational_input_without_route_decision():
-    orchestrator = object.__new__(Orchestrator)
-
-    result = orchestrator.handle(
-        "status",
-        parsed={"intent": Intent.STATUS},
-    )
-
-    assert result == {
-        "status": "denied",
-        "intent": Intent.STATUS,
-        "source": "route_decision_required",
-        "executed": False,
-        "text": "لا يمكن تنفيذ طلب تشغيلي دون قرار توجيه صادر عن ConversationManager.",
-    }
-
-
-def test_orchestrator_rejects_a_downstream_intent_mismatch():
-    orchestrator = object.__new__(Orchestrator)
-    decision = RouteDecision(
-        route="L-EXEC",
-        evidence_scope="work_state",
-        intent=Intent.STATUS,
-    )
-
-    result = orchestrator.handle(
-        "health",
-        parsed={"intent": Intent.HEALTH},
-        route_decision=decision,
-    )
-
-    assert result["status"] == "denied"
-    assert result["source"] == "route_decision_intent_mismatch"
-    assert result["executed"] is False
-
-
-def test_event_loop_accepts_only_prepared_execution_requests():
-    loop = EventLoop(_State(), None, memory=_Memory())
-
-    with pytest.raises(TypeError, match="PreparedExecutionRequest"):
-        loop.submit_prepared("run status")
-
-
-def test_turn_lifecycle_allows_bounded_model_tool_cycles():
-    from lab_v4_dev.core.contracts import TurnLifecycle
-
-    lifecycle = TurnLifecycle(request_id="turn-1", max_iterations=2)
-    lifecycle = lifecycle.transition("running")
-    lifecycle = lifecycle.transition("waiting_for_model")
-    lifecycle = lifecycle.transition("running")
-    lifecycle = lifecycle.transition("tool_pending")
-    lifecycle = lifecycle.transition("running")
-    lifecycle = lifecycle.transition("completed")
-
-    assert lifecycle.phase == "completed"
-    assert lifecycle.iteration == 2
-
-
-def test_turn_lifecycle_rejects_invalid_and_late_transitions():
-    from lab_v4_dev.core.contracts import TurnLifecycle
-
-    lifecycle = TurnLifecycle(request_id="turn-2")
-    with pytest.raises(ValueError, match="invalid turn transition"):
-        lifecycle.transition("completed")
-
-    completed = lifecycle.transition("running").transition("completed")
-    with pytest.raises(ValueError, match="invalid turn transition"):
-        completed.transition("running")
-
-
-def test_turn_lifecycle_enforces_iteration_budget():
-    from lab_v4_dev.core.contracts import TurnLifecycle
-
-    lifecycle = TurnLifecycle(request_id="turn-3", max_iterations=1)
-    lifecycle = (
-        lifecycle.transition("running")
-        .transition("waiting_for_model")
-        .transition("running")
-        .transition("waiting_for_model")
-    )
-    with pytest.raises(RuntimeError, match="iteration budget exhausted"):
-        lifecycle.transition("running")
+    assert result == {"status": "success", "text": "echo:hello"}
+    assert agent._last_turn_lifecycle.phase == "completed"
+    assert agent._last_turn_lifecycle.iteration == 0

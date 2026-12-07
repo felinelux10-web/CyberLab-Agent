@@ -12,7 +12,7 @@ from lab_v4_dev.memory.store import MemoryStore
 from lab_v4_dev.monitor.health_check import check_health
 from lab_v4_dev.loop.event_loop import EventLoop
 from lab_v4_dev.core.orchestrator import Orchestrator
-from lab_v4_dev.core.contracts import Request, Response
+from lab_v4_dev.core.contracts import Request, Response, TurnLifecycle
 from lab_v4_dev.context.context_store import ContextStore
 from lab_v4_dev.dni.dni_core import DNICore
 
@@ -288,6 +288,13 @@ class Agent:
         if self.state.mode == "frozen":
             return {"status": "frozen", "reason": "manual intervention required"}
 
+        # Keep one bounded lifecycle around the canonical dialogue handoff.
+        # This records phase ownership only; it does not re-route or re-parse.
+        turn = TurnLifecycle(
+            request_id=request.request_id or f"turn-{id(request):x}",
+        ).transition("running")
+        self._last_turn_lifecycle = turn
+
         # Reconcile old DialogueMemory snapshots with the durable SQLite
         # high-water mark before creating a new exchange. Older snapshots may
         # not contain exchange_sequence/exchange_index yet.
@@ -315,7 +322,12 @@ class Agent:
             if getattr(self, "dialogue_memory", None)
             else None
         )
-        result = self.conv_manager.process(request.raw_text)
+        try:
+            result = self.conv_manager.process(request.raw_text)
+        except Exception:
+            self._last_turn_lifecycle = turn.transition("error")
+            raise
+        self._last_turn_lifecycle = turn.transition("completed")
         dialogue_after = (
             self.dialogue_memory.snapshot()
             if getattr(self, "dialogue_memory", None)
