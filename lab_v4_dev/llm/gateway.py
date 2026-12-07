@@ -203,6 +203,8 @@ def _turn_control_response(status, providers=None):
 def _resume_model_wait(control, providers=None):
     if control is None:
         return None
+    if control.budget_exhausted:
+        return _turn_control_response("budget_exhausted", providers)
     if control.cancelled:
         return _turn_control_response("aborted", providers)
     if not control.resume():
@@ -242,13 +244,9 @@ def ask(
 
     control = current_turn_control()
     if control is not None and control.cancelled:
-        return {
-            "status": "aborted",
-            "text": "تم إلغاء الطلب قبل استدعاء المزود.",
-            "provider_used": None,
-            "provider_chain": [],
-            "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
-        }
+        return _turn_control_response(
+            "budget_exhausted" if control.budget_exhausted else "aborted"
+        )
 
     if not provider_allowed:
         return {
@@ -336,16 +334,15 @@ def ask(
         provider_request = replace(request, timeout_ms=remaining_ms)
         try:
             if control is not None and control.cancelled:
-                return {
-                    "status": "aborted",
-                    "text": "تم إلغاء الطلب قبل استدعاء المزود.",
-                    "provider_used": None,
-                    "provider_chain": providers,
-                    "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
-                }
+                return _turn_control_response(
+                    "budget_exhausted" if control.budget_exhausted else "aborted",
+                    providers,
+                )
 
             result = provider.execute(provider_request)
             if control is not None:
+                if control.budget_exhausted:
+                    return _turn_control_response("budget_exhausted", providers)
                 if control.cancelled:
                     return _turn_control_response("aborted", providers)
                 if control.remaining_ms() < 1:
