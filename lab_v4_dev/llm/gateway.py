@@ -23,6 +23,7 @@ from lab_v4_dev.llm.contracts import (
     LLMResponse,
     LLMError,
 )
+from lab_v4_dev.core.turn_control import current_turn_control
 
 CHAIN = ["openrouter", "gemini", "groq", "local", "dummy"]
 
@@ -208,6 +209,16 @@ def ask(
     if not privacy_decision["allow_external"]:
         return _privacy_blocked_response(privacy_decision)
 
+    control = current_turn_control()
+    if control is not None and control.cancelled:
+        return {
+            "status": "aborted",
+            "text": "تم إلغاء الطلب قبل استدعاء المزود.",
+            "provider_used": None,
+            "provider_chain": [],
+            "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
+        }
+
     if not provider_allowed:
         return {
             "status": "error",
@@ -283,7 +294,24 @@ def ask(
 
         provider_request = replace(request, timeout_ms=remaining_ms)
         try:
+            if control is not None and control.cancelled:
+                return {
+                    "status": "aborted",
+                    "text": "تم إلغاء الطلب قبل استدعاء المزود.",
+                    "provider_used": None,
+                    "provider_chain": providers,
+                    "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
+                }
+
             result = provider.execute(provider_request)
+            if control is not None and control.cancelled:
+                return {
+                    "status": "aborted",
+                    "text": "تم إلغاء الطلب أثناء انتظار المزود.",
+                    "provider_used": None,
+                    "provider_chain": providers,
+                    "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
+                }
 
             if not isinstance(result, LLMResponse):
                 last_error = LLMResponse.failure(

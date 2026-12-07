@@ -56,6 +56,7 @@ from lab_v4_dev.awareness.knowledge_retriever import (
 from lab_v4_dev.intent.intent_parser import parse
 from lab_v4_dev.intent.intents import Intent
 from lab_v4_dev.core.contracts import RouteDecision, SessionRef, ContextLock
+from lab_v4_dev.core.turn_control import current_turn_control
 from lab_v4_dev.nlu.context_resolver import is_incomplete
 from lab_v4_dev.nlu.conversation_semantics import (
     is_social_act,
@@ -6361,6 +6362,14 @@ class ConversationManager:
                     getattr(route_decision, "provider_allowed", False)
                 ) else {}
             )
+            if (generated or {}).get("status") in {"aborted", "cancelled"}:
+                return {
+                    **base,
+                    "status": "aborted",
+                    "text": str((generated or {}).get("text") or "تم إلغاء الطلب."),
+                    "source": "turn_cancelled",
+                    "executed": False,
+                }
             answer = str((generated or {}).get("text") or "").strip()
             if (generated or {}).get("status") == "success" and answer:
                 return {**base, "text": answer}
@@ -7312,6 +7321,16 @@ class ConversationManager:
                     getattr(route_decision, "provider_allowed", False)
                 ) else {"status": "unavailable", "message": "provider denied by RouteDecision"}
             )
+
+            if result.get("status") in {"aborted", "cancelled"}:
+                return {
+                    "status": "aborted",
+                    "intent": (parsed or {}).get("intent", mode.lower()),
+                    "text": str(result.get("text") or "تم إلغاء الطلب."),
+                    "mode": mode,
+                    "source": "turn_cancelled",
+                    "executed": False,
+                }
 
             if result.get("status") != "success":
                 raise RuntimeError(

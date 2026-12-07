@@ -4,6 +4,7 @@
 
 import subprocess
 import shlex
+from time import monotonic
 from lab_v4_dev.core.config import HARD_LIMITS
 
 class DangerousCommandError(Exception):
@@ -29,7 +30,7 @@ def is_dangerous(command: str) -> bool:
 
     return guard_is_dangerous(command)
 
-def run_shell(command: str, timeout: int = None) -> dict:
+def run_shell(command: str, timeout: int = None, cancel_event=None) -> dict:
     from lab_v4_dev.core.security_guard import check_command
 
     security = check_command(command)
@@ -49,35 +50,74 @@ def run_shell(command: str, timeout: int = None) -> dict:
 
     try:
         argv = _parse_command(command)
-        result = subprocess.run(
+        if cancel_event is not None and cancel_event.is_set():
+            return {
+                "status": "aborted",
+                "stdout": "",
+                "stderr": "cancelled before process start",
+                "code": -1,
+            }
+
+        process = subprocess.Popen(
             argv,
             shell=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout
         )
+        deadline = monotonic() + float(timeout)
 
-        if result.returncode != 0:
+        while True:
+            if process.poll() is not None:
+                stdout, stderr = process.communicate()
+                break
+
+            if cancel_event is not None and cancel_event.is_set():
+                process.terminate()
+                try:
+                    stdout, stderr = process.communicate(timeout=1)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    stdout, stderr = process.communicate()
+                return {
+                    "status": "aborted",
+                    "stdout": (stdout or "").strip(),
+                    "stderr": (stderr or "").strip() or "cancelled",
+                    "code": -1,
+                }
+
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                process.kill()
+                stdout, stderr = process.communicate()
+                return {
+                    "status": "timeout",
+                    "stdout": (stdout or "").strip(),
+                    "stderr": f"timeout after {timeout}s",
+                    "code": -1,
+                }
+
+            try:
+                stdout, stderr = process.communicate(
+                    timeout=min(0.1, remaining)
+                )
+                break
+            except subprocess.TimeoutExpired:
+                continue
+
+        if process.returncode != 0:
             return {
                 "status": "failed",
-                "stdout": result.stdout.strip(),
-                "stderr": result.stderr.strip(),
-                "code"  : result.returncode,
+                "stdout": (stdout or "").strip(),
+                "stderr": (stderr or "").strip(),
+                "code": process.returncode,
             }
 
         return {
             "status": "ok",
-            "stdout": result.stdout.strip(),
-            "stderr": result.stderr.strip(),
-            "code"  : result.returncode,
-        }
-
-    except subprocess.TimeoutExpired:
-        return {
-            "status": "timeout",
-            "stdout": "",
-            "stderr": f"timeout after {timeout}s",
-            "code"  : -1,
+            "stdout": (stdout or "").strip(),
+            "stderr": (stderr or "").strip(),
+            "code": process.returncode,
         }
     except ValueError as e:
         return {

@@ -9,6 +9,7 @@ from lab_v4_dev.executor.throttle import check_resources
 from lab_v4_dev.executor.shell_runner import run_shell
 from lab_v4_dev.recovery.safe_apply import safe_apply
 from lab_v4_dev.core.config import HARD_LIMITS
+from lab_v4_dev.core.turn_control import current_turn_control
 
 
 class Executor:
@@ -126,13 +127,24 @@ class Executor:
                 metadata={"execution_schema": "p11.v1"},
             )
 
+        control = current_turn_control()
+        if control is not None and control.cancelled:
+            return ExecutionResult(
+                status="aborted",
+                plan_id=context.plan_id,
+                step_id=context.step_id,
+                action=request.action,
+                error="turn cancellation requested before execution",
+                metadata={"execution_schema": "p11.v1"},
+            )
+
         action = request.action
 
         if action in {"run_command", "shell", "command"}:
-            return self._execute_command(request, context)
+            return self._execute_command(request, context, control=control)
 
         if action in {"write_file", "edit_file"}:
-            return self._execute_write_file(request, context)
+            return self._execute_write_file(request, context, control=control)
 
         return ExecutionResult(
             status="unsupported",
@@ -147,6 +159,8 @@ class Executor:
         self,
         request: ExecutionRequest,
         context: ExecutionContext,
+        *,
+        control=None,
     ) -> ExecutionResult:
         command = request.parameters.get("command")
 
@@ -161,7 +175,11 @@ class Executor:
             )
 
         self.commands_run += 1
-        result = run_shell(command)
+        result = (
+            run_shell(command, cancel_event=control.cancel_event)
+            if control is not None
+            else run_shell(command)
+        )
 
         if result.get("status") == "timeout":
             self.state.record_failure()
@@ -189,6 +207,8 @@ class Executor:
         self,
         request: ExecutionRequest,
         context: ExecutionContext,
+        *,
+        control=None,
     ) -> ExecutionResult:
         if not self.state.can_edit_files():
             return ExecutionResult(
@@ -220,6 +240,17 @@ class Executor:
                 step_id=context.step_id,
                 action=request.action,
                 error="parameters.content must be a string",
+                metadata={"execution_schema": "p11.v1"},
+            )
+
+        if control is not None and control.cancelled:
+            return ExecutionResult(
+                status="aborted",
+                plan_id=context.plan_id,
+                step_id=context.step_id,
+                action=request.action,
+                target=file_path,
+                error="turn cancellation requested before file application",
                 metadata={"execution_schema": "p11.v1"},
             )
 

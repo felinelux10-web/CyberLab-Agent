@@ -9,6 +9,7 @@ from lab_v4_dev.executor.plan_adapter import PlanExecutionAdapter
 from lab_v4_dev.loop.idle_manager import IdleManager
 from lab_v4_dev.loop.scheduler import Scheduler
 from lab_v4_dev.core.contracts import PreparedExecutionRequest
+from lab_v4_dev.core.turn_control import current_turn_control
 
 class EventLoop:
 
@@ -119,13 +120,40 @@ class EventLoop:
             }
 
         results = []
+        control = current_turn_control()
 
         for execution_request in requests:
+            if control is not None and control.cancelled:
+                return {
+                    "status": "aborted",
+                    "executed": False,
+                    "source": "turn_cancelled",
+                    "plan": plan.to_dict(),
+                    "results": results,
+                }
+
             result = self.executor.execute(execution_request)
             results.append(result.to_dict())
 
+            if result.status == "aborted":
+                return {
+                    "status": "aborted",
+                    "executed": False,
+                    "source": "turn_cancelled",
+                    "plan": plan.to_dict(),
+                    "results": results,
+                }
+            if result.status != "success":
+                return {
+                    "status": result.status,
+                    "executed": False,
+                    "plan": plan.to_dict(),
+                    "results": results,
+                }
+
         return {
             "status": "executed",
+            "executed": True,
             "plan": plan.to_dict(),
             "results": results,
         }

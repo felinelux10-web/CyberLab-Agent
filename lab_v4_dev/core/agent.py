@@ -13,6 +13,7 @@ from lab_v4_dev.monitor.health_check import check_health
 from lab_v4_dev.loop.event_loop import EventLoop
 from lab_v4_dev.core.orchestrator import Orchestrator
 from lab_v4_dev.core.contracts import Request, Response, TurnLifecycle
+from lab_v4_dev.core.turn_control import TurnControl, activate_turn_control
 from lab_v4_dev.context.context_store import ContextStore
 from lab_v4_dev.dni.dni_core import DNICore
 
@@ -40,6 +41,7 @@ class Agent:
         self.context = None
         self.runtime = None
         self._pending_session = None
+        self._active_turn_control = None
 
     def boot(self) -> bool:
         self._boot_ui = BootUI()
@@ -279,6 +281,13 @@ class Agent:
             print("هذه الجلسة للمراجعة فقط وليست قابلة للاستئناف التنفيذي.")
         return True
 
+    def cancel_current_turn(self) -> bool:
+        """Request cooperative cancellation of the active turn, if any."""
+        control = getattr(self, "_active_turn_control", None)
+        if control is None:
+            return False
+        return control.cancel()
+
     def run(self, user_input: str) -> dict:
         request = Request.from_input(user_input)
 
@@ -293,6 +302,8 @@ class Agent:
         turn = TurnLifecycle(
             request_id=request.request_id or f"turn-{id(request):x}",
         ).transition("running")
+        control = TurnControl(turn.request_id)
+        self._active_turn_control = control
         self._last_turn_lifecycle = turn
 
         # Reconcile old DialogueMemory snapshots with the durable SQLite
@@ -323,15 +334,26 @@ class Agent:
             else None
         )
         try:
-            result = self.conv_manager.process(request.raw_text)
+            with activate_turn_control(control):
+                result = self.conv_manager.process(request.raw_text)
         except KeyboardInterrupt:
             # A user interrupt is a terminal cancellation, not a successful turn.
+            control.cancel()
             self._last_turn_lifecycle = turn.transition("aborted")
             raise
         except Exception:
             self._last_turn_lifecycle = turn.transition("error")
             raise
-        self._last_turn_lifecycle = turn.transition("completed")
+        else:
+            result_status = (
+                str(result.get("status") or "").casefold()
+                if isinstance(result, dict) else ""
+            )
+            self._last_turn_lifecycle = turn.transition(
+                "aborted" if result_status in {"aborted", "cancelled"} else "completed"
+            )
+        finally:
+            self._active_turn_control = None
         dialogue_after = (
             self.dialogue_memory.snapshot()
             if getattr(self, "dialogue_memory", None)
