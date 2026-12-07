@@ -9,6 +9,8 @@ HARD_LIMITS = {
     "max_shell_commands_per_task": 20,
     "max_consecutive_failures": 3,
     "task_timeout_sec": 30,
+    "max_turn_iterations": 8,
+    "turn_timeout_sec": 120,
     "idle_sleep_sec": 5,
     "log_max_size_mb": 50,
     "queue_max_age_sec": 300,
