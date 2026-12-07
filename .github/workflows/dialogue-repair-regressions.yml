@@ -84,10 +84,9 @@ jobs:
             tests/test_orchestrator_caller_graph.py \
             tests/test_orchestrator_provider_call_inventory.py
 
-  full-suite-advisory:
+  full-suite:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     steps:
       - name: Check out experimental branch
         uses: actions/checkout@v4
@@ -104,6 +103,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest requests PyYAML psutil
 
-      - name: Run full test suite (advisory; unrelated failures remain visible)
+      - name: Run full project test suite (required)
         run: |
           python -m pytest -q

@@ -100,9 +100,9 @@ def get_recent_sessions(limit: int | None = MAX_RECENT_SESSIONS) -> list:
 def _recover_truncated_session_index(entries: list) -> list:
     """Recover entries evicted by the legacy 100-session index cap.
 
-    Detail files are the durable per-session records. Recovery runs once per
-    process and only when the old archive is at the legacy cap, avoiding a
-    directory scan on every ordinary lookup.
+    Detail files are the durable per-session records. Recovery is limited
+    to legacy capped indexes and cached against the details-directory
+    signature, so newly appearing files trigger a retry without repeated scans.
     """
     global _SESSION_INDEX_RECOVERY_ATTEMPTED, _SESSION_INDEX_RECOVERY_SIGNATURE
     if len(entries) < 100:
