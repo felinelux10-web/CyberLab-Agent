@@ -98,7 +98,7 @@ Commit: `1c1ac3072040a7b7c6628b7279c5c0099d9366ef`
 
 ### 10. Phase B — bounded turn lifecycle
 
-<badge>Completed on the remote repair branch</badge>
+**Status: COMPLETED on the remote repair branch.**
 
 Final implementation checkpoint: `1ed39b69d95cc0c8157b019d233dd24aada47656`.
 
