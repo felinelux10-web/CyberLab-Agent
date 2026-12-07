@@ -14,6 +14,7 @@ def _session_file() -> str:
 
 MAX_RECENT_SESSIONS = 5
 SESSION_SCHEMA_VERSION = 2
+_SESSION_INDEX_RECOVERY_ATTEMPTED = False
 
 
 def _archive_file() -> str:
@@ -95,12 +96,88 @@ def get_recent_sessions(limit: int | None = MAX_RECENT_SESSIONS) -> list:
     return ordered[:limit]
 
 
-def get_session_index() -> list:
-    """Load a unique, position-stable session index without transcripts.
+def _recover_truncated_session_index(entries: list) -> list:
+    """Recover entries evicted by the legacy 100-session index cap.
 
-    The stored order is the numbering contract used by list and restore
-    commands. Deduplicate legacy repeated IDs in place; refresh metadata from
-    later copies without moving the session's original position.
+    Detail files are the durable per-session records. Recovery runs once per
+    process and only when the old archive is at the legacy cap, avoiding a
+    directory scan on every ordinary lookup.
+    """
+    global _SESSION_INDEX_RECOVERY_ATTEMPTED
+    if _SESSION_INDEX_RECOVERY_ATTEMPTED or len(entries) < 100:
+        return entries
+    _SESSION_INDEX_RECOVERY_ATTEMPTED = True
+
+    known = {
+        str(item.get("session_id") or "").strip()
+        for item in entries if isinstance(item, dict)
+    }
+    recovered = []
+    summary_fields = (
+        "schema_version", "session_id", "created_at", "updated_at", "timestamp",
+        "title", "session_type", "status", "project", "summary", "topic",
+        "current_state", "active_goal", "completed_work", "confirmed_achievements",
+        "last_completed_step", "pending_tasks", "next_step", "last_files",
+        "relevant_files", "decisions", "open_questions", "project_root", "last_updated",
+    )
+    try:
+        for filename in os.listdir(_details_dir()):
+            if not filename.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(_details_dir(), filename), encoding="utf-8") as handle:
+                    detail = json.load(handle)
+            except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(detail, dict):
+                continue
+            session_id = str(detail.get("session_id") or "").strip()
+            if not session_id or session_id in known:
+                continue
+            known.add(session_id)
+            recovered.append({
+                key: detail.get(key)
+                for key in summary_fields if key in detail
+            })
+    except OSError:
+        return entries
+
+    if not recovered:
+        return entries
+
+    # Evicted entries are normally older than the first surviving entry.
+    # Prepend only records whose creation time proves that ordering; append
+    # records without reliable chronology so existing session numbers stay stable.
+    first_created = str(
+        (entries[0].get("created_at") or entries[0].get("timestamp") or "")
+        if entries and isinstance(entries[0], dict) else ""
+    )
+    older, unordered = [], []
+    for item in recovered:
+        created = str(item.get("created_at") or item.get("timestamp") or "")
+        if first_created and created and created < first_created:
+            older.append(item)
+        else:
+            unordered.append(item)
+    older.sort(key=lambda item: str(item.get("created_at") or item.get("timestamp") or ""))
+    unordered.sort(key=lambda item: str(item.get("created_at") or item.get("timestamp") or ""))
+    merged = older + entries + unordered
+    try:
+        from lab_v4_dev.memory.intelligence import atomic_write_json
+        atomic_write_json(_archive_file(), merged)
+    except Exception:
+        # Return recovered records for this process even if the index rewrite
+        # cannot be completed; the original archive remains untouched.
+        pass
+    return merged
+
+
+def get_session_index() -> list:
+    """Load the complete unique session index without transcript payloads.
+
+    Stored order is the stable numbering contract. Legacy duplicate IDs are
+    merged in place; old entries evicted by the former 100-record cap are
+    recovered from their per-session detail files when available.
     """
     try:
         with open(_archive_file(), encoding="utf-8") as f:
@@ -121,7 +198,7 @@ def get_session_index() -> list:
             else:
                 positions[session_id] = len(result)
                 result.append(item)
-        return result
+        return _recover_truncated_session_index(result)
     except Exception:
         return []
 
