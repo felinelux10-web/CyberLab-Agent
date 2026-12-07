@@ -6472,6 +6472,26 @@ class ConversationManager:
                 if active_topic
                 else ContextTransition.AMBIGUOUS
             )
+        if (
+            active_topic
+            and target
+            and not self._same_topic(target, active_topic)
+            and conversation_act in {
+                "TOPIC_CONTINUATION_QUERY", "SIMPLIFICATION_REQUEST",
+            }
+        ):
+            # A named subject in "what about X?" is a branch switch when X
+            # differs from the active topic. Restore its earlier branch when
+            # one exists; otherwise start an independent branch. The act label
+            # alone must never make the previous topic override an explicit X.
+            get_topic = getattr(
+                self.dialogue_memory, "context_for_topic", None
+            ) if self.dialogue_memory else None
+            named_context = get_topic(target) if callable(get_topic) else None
+            return (
+                ContextTransition.RESTORE
+                if named_context else ContextTransition.EXPLICIT_SWITCH
+            )
         if active_topic and (
             entity_type == "ELABORATION"
             or conversation_act in {

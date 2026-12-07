@@ -249,7 +249,10 @@ def analyze(text: str) -> dict:
     # استخراج الكيان عبر Entity Extractor
     try:
         from lab_v4_dev.nlu.entity_extractor import extract as entity_extract
-        entity = entity_extract(text, action or "")
+        # Match entity extraction to the same language-adapted text used
+        # by pattern matching. Otherwise compact Arabic forms such as
+        # "ماهي" can look entity-less and inherit an unrelated prior concept.
+        entity = entity_extract(adapted_text, action or "")
         if entity["value"] and not target:
             target = entity["value"]
     except:
