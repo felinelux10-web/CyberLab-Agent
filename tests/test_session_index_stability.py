@@ -362,3 +362,47 @@ def test_search_inside_saved_sessions_routes_to_topic_search():
     )
     assert selected["kind"] == "search"
     assert selected["query"] == "الفن التشكيلي"
+
+
+def test_legacy_capped_index_recovers_evicted_sessions_from_detail_files(tmp_path, monkeypatch):
+    archive_path = tmp_path / "session_archive.json"
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
+    existing = [
+        {
+            "session_id": f"session-{number}",
+            "created_at": f"2026-01-{number:02d}T00:00:00",
+            "title": f"جلسة {number}",
+            "session_type": "dialogue",
+        }
+        for number in range(1, 101)
+    ]
+    archive_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+    for number in (0, -1):
+        detail = {
+            "session_id": f"evicted-{abs(number)}",
+            "created_at": f"2025-12-{31 if number == 0 else 30:02d}T00:00:00",
+            "title": f"جلسة مستعادة {abs(number)}",
+            "session_type": "dialogue",
+        }
+        (details_dir / f"{detail['session_id']}.json").write_text(
+            json.dumps(detail, ensure_ascii=False), encoding="utf-8"
+        )
+
+    monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.intelligence.atomic_write_json",
+        lambda path, value: archive_path.write_text(
+            json.dumps(value, ensure_ascii=False), encoding="utf-8"
+        ),
+    )
+
+    index = session_state.get_session_index()
+
+    assert len(index) == 102
+    assert index[0]["session_id"] == "evicted-1"
+    assert index[1]["session_id"] == "evicted-0"
+    assert index[2]["session_id"] == "session-1"
+    assert json.loads(archive_path.read_text(encoding="utf-8"))[0]["session_id"] == "evicted-1"
