@@ -50,6 +50,11 @@ def _normalize_error(exc, provider, model=None):
 
 
 def _provider_chain(active, fallback):
+    """Use only the selected provider and the explicitly configured fallback.
+
+    Do not silently rotate through every configured online provider. A provider
+    change must be an explicit configuration decision, not an implicit retry.
+    """
     providers = []
 
     if active in CHAIN:
@@ -57,10 +62,6 @@ def _provider_chain(active, fallback):
 
     if fallback in CHAIN and fallback not in providers:
         providers.append(fallback)
-
-    for name in CHAIN:
-        if name not in providers:
-            providers.append(name)
 
     return providers
 
