@@ -6,7 +6,7 @@ Last updated: 2026-12-07
 
 - Repository: `felinelux10-web/CyberLab-Agent`
 - Target branch: `work/FRIENDLY-DIALOGUE-REPAIR-01`
-- Current verified base before this ledger entry: `3545d50ace9a69e34fd5dc57e36c9ad04c24003b`
+- Current verified base before this ledger entry: `8a545df571074ed75168f2b6f6b0a06c36e4c784`
 - Work was applied to the existing remote repair branch only.
 - No `main`/ `master` branch was modified.
 - No changes were applied to the user's local Termux working copy in this phase.
@@ -67,6 +67,14 @@ Commit: `3545d50ace9a69e34fd5dc57e36c9ad04c24003b`
 - Failed attempts are reconciled without duplicating copies already present in another archive.
 - Regression coverage models a partial full transcript containing 9 exchanges while the bounded archive retains all 13.
 
+### 7. Orphaned detail recovery below the legacy cap
+
+Commit: `8a545df571074ed75168f2b6f6b0a06c36e4c784`
+
+- Detail-file reconciliation now runs for indexes of any size, not only indexes at or above 100 records.
+- The cached details-directory signature still prevents repeated scans while the directory is unchanged.
+- Regression coverage creates an index with two sessions, performs an initial scan while the details directory is empty, then creates a third orphan detail file and verifies it appears on the next lookup.
+
 ## Verified CI evidence
 
 The current full-suite workflow is required, not advisory.
@@ -76,6 +84,13 @@ At commit `3545d50`:
 - Dialogue/memory/knowledge regression job: **637 passed**.
 - Full project suite: **1252 passed**.
 - Full-suite runtime: 73.74 seconds.
+- Workflow conclusion: success.
+
+At commit `8a545df`:
+
+- Dialogue/memory/knowledge regression job: **638 passed**.
+- Full project suite: **1253 passed**.
+- Full-suite runtime: 54.18 seconds.
 - Workflow conclusion: success.
 
 Earlier accepted checkpoints also passed their full suite:
@@ -93,7 +108,7 @@ Intermediate failed attempts were retained in branch history and corrected by la
 
 1. Run the real saved-session 72 restore/report on the user's local database after syncing this branch. The synthetic 9-versus-13 regression proves the archive merge rule, but cannot prove the contents of the user's local database.
 2. Run the real session-75 conversation sequence locally and verify the final route, selected target, and prompt history—not only parser output.
-3. Audit partial-write recovery across the JSON detail file, JSON index, and SQLite archive, including failures between successive writes.
+3. Audit SQLite-only orphan recovery when a dialogue checkpoint fails before its JSON detail file is written; JSON detail/index reconciliation is now covered, but the independent SQLite-only case remains open.
 4. Audit provider gating and local-first behavior for social, factual, saved-session, and tool routes.
 5. Re-run the Android/Termux startup and the full local test suite after the remote branch is synced.
 6. Keep architectural refactoring of the large `ConversationManager.process` out of scope until these behavioral contracts are verified; do not split modules merely to reduce file length.
