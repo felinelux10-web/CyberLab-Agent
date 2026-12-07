@@ -244,3 +244,94 @@ def test_executor_caps_shell_timeout_to_remaining_turn_deadline(monkeypatch):
     assert result.status == "success"
     assert len(seen) == 1
     assert 0 < seen[0] <= 5
+
+
+
+def test_event_loop_propagates_cancellation_during_tool_wait(monkeypatch):
+    from lab_v4_dev.core.contracts import PreparedExecutionRequest, RouteDecision
+    from lab_v4_dev.core.turn_control import TurnControl, activate_turn_control
+    from lab_v4_dev.loop.event_loop import EventLoop
+
+    entered = threading.Event()
+    results = []
+
+    class State:
+        mode = "normal"
+
+        def can_execute(self):
+            return True
+
+        def can_edit_files(self):
+            return True
+
+        def record_success(self):
+            pass
+
+        def record_failure(self):
+            pass
+
+    class Memory:
+        tasks = None
+        lessons = None
+
+    def blocking_shell(_command, timeout=None, cancel_event=None):
+        entered.set()
+        cancel_event.wait(timeout=2)
+        return {
+            "status": "aborted" if cancel_event.is_set() else "ok",
+            "stdout": "",
+            "stderr": "",
+            "code": -1 if cancel_event.is_set() else 0,
+        }
+
+    monkeypatch.setattr(
+        "lab_v4_dev.loop.event_loop.check_health",
+        lambda _state: {"healthy": True},
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.executor.executor.check_resources",
+        lambda: {"ok": True, "ram_mb": 0},
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.executor.executor.run_shell",
+        blocking_shell,
+    )
+
+    loop = EventLoop(State(), None, memory=Memory())
+    loop.budget.can_run_task = lambda: {"ok": True}
+    request = PreparedExecutionRequest(
+        intent={"intent": "run_command", "target": "shell", "context": "system"},
+        route_decision=RouteDecision(
+            route="L-EXEC",
+            evidence_scope="work_state",
+            intent="run_command",
+            provider_allowed=False,
+        ),
+        request_id="tool-wait-cancel",
+        metadata={
+            "execution": {
+                "action": "run_command",
+                "parameters": {"command": "sleep 10"},
+            }
+        },
+    )
+    loop.submit_prepared(request)
+    control = TurnControl("tool-wait-cancel", timeout_sec=5)
+
+    def invoke():
+        with activate_turn_control(control):
+            results.append(loop.tick())
+            control.finish(
+                "aborted" if results[0]["status"] == "aborted" else "completed"
+            )
+
+    worker = threading.Thread(target=invoke)
+    worker.start()
+    assert entered.wait(timeout=2)
+    assert control.cancel() is True
+    worker.join(timeout=3)
+
+    assert not worker.is_alive()
+    assert results[0]["status"] == "aborted"
+    assert results[0]["executed"] is False
+    assert control.lifecycle.phase == "aborted"
