@@ -165,3 +165,82 @@ def test_gateway_cancellation_during_provider_wait_blocks_fallback(monkeypatch):
     assert result_holder[0]["status"] == "aborted"
     assert control.lifecycle.phase == "aborted"
     assert provider_calls == ["groq"]
+
+
+
+def test_gateway_caps_provider_timeout_to_remaining_turn_deadline(monkeypatch):
+    from lab_v4_dev.core.turn_control import TurnControl, activate_turn_control
+    from lab_v4_dev.llm import gateway
+    from lab_v4_dev.llm.contracts import LLMResponse
+
+    seen = []
+    control = TurnControl("provider-deadline", timeout_sec=10)
+
+    class Provider:
+        def execute(self, request):
+            seen.append(request.timeout_ms)
+            return LLMResponse.success("bounded answer", provider="groq")
+
+    monkeypatch.setattr(gateway, "get_timeout", lambda: 20000)
+    monkeypatch.setattr(gateway, "route", lambda _text: SimpleNamespace(provider="groq"))
+    monkeypatch.setattr(gateway, "get_active_provider", lambda: "groq")
+    monkeypatch.setattr(gateway, "get_fallback_provider", lambda: None)
+    monkeypatch.setattr(gateway, "is_provider_available", lambda _name: True)
+    monkeypatch.setattr(gateway, "is_provider_enabled", lambda _name: True)
+    monkeypatch.setattr(gateway, "get_provider", lambda _name: Provider())
+
+    with activate_turn_control(control):
+        result = gateway.ask("hello", provider_allowed=True)
+        control.finish("completed")
+
+    assert result["status"] == "success"
+    assert len(seen) == 1
+    assert 0 < seen[0] <= 10000
+
+
+def test_executor_caps_shell_timeout_to_remaining_turn_deadline(monkeypatch):
+    from lab_v4_dev.core.turn_control import TurnControl, activate_turn_control
+    from lab_v4_dev.executor.contracts import ExecutionRequest
+    from lab_v4_dev.executor.executor import Executor
+
+    seen = []
+
+    class State:
+        mode = "normal"
+
+        def can_execute(self):
+            return True
+
+        def can_edit_files(self):
+            return True
+
+        def record_success(self):
+            pass
+
+        def record_failure(self):
+            pass
+
+    def fake_shell(command, timeout=None, cancel_event=None):
+        seen.append(timeout)
+        return {"status": "ok", "stdout": "OK", "stderr": "", "code": 0}
+
+    monkeypatch.setattr("lab_v4_dev.executor.executor.check_resources", lambda: {"ok": True, "ram_mb": 0})
+    monkeypatch.setattr("lab_v4_dev.executor.executor.run_shell", fake_shell)
+
+    executor = Executor(State(), None)
+    request = ExecutionRequest(
+        plan_id="turn-budget",
+        step_id="step-1",
+        action="run_command",
+        parameters={"command": "printf OK"},
+    )
+    control = TurnControl("shell-deadline", timeout_sec=5)
+
+    with activate_turn_control(control):
+        assert control.begin_wait("tool_pending") is True
+        result = executor.execute(request)
+        assert control.resume() is True
+
+    assert result.status == "success"
+    assert len(seen) == 1
+    assert 0 < seen[0] <= 5
