@@ -354,10 +354,21 @@ class Agent:
                 str(result.get("status") or "").casefold()
                 if isinstance(result, dict) else ""
             )
-            if result_status in {"aborted", "cancelled"}:
-                terminal_phase = "aborted"
-            elif result_status == "budget_exhausted":
+            remaining_ms = control.remaining_ms()
+            if control.budget_exhausted or remaining_ms < 1 or result_status == "budget_exhausted":
                 terminal_phase = "budget_exhausted"
+                result = dict(result) if isinstance(result, dict) else {}
+                result["status"] = "budget_exhausted"
+                result.setdefault("source", "turn_budget")
+                result.setdefault("executed", False)
+                result.setdefault("text", "انتهت ميزانية زمن أو تكرار الطلب قبل اكتماله.")
+            elif control.cancelled or result_status in {"aborted", "cancelled"}:
+                terminal_phase = "aborted"
+                result = dict(result) if isinstance(result, dict) else {}
+                result["status"] = "aborted"
+                result.setdefault("source", "turn_cancelled")
+                result.setdefault("executed", False)
+                result.setdefault("text", "تم إلغاء الطلب.")
             elif result_status in {"error", "failed", "timeout"}:
                 terminal_phase = "error"
             else:
