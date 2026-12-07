@@ -193,3 +193,37 @@ def test_provider_failure_uses_contextual_local_social_opening(monkeypatch):
     assert "الفن التجريدي" in result["text"]
     assert "اللون والشكل والمعنى" in result["text"]
     assert "متابعة محلية" in result["text"]
+
+
+
+def test_named_historical_topic_switch_does_not_inherit_previous_security_subject(monkeypatch):
+    manager, _ = _manager(monkeypatch)
+    memory = manager.dialogue_memory
+    session_id = memory.state.session_id
+    memory.state.last_topic = "SQL Injection"
+    memory.state.last_entity_type = "CONCEPT"
+    memory.state.last_intent = "cyber_explain"
+    memory.state.exchange_archive = [{
+        "session_id": session_id,
+        "exchange_id": "previous-security-topic",
+        "exchange_index": 1,
+        "user": "اشرح SQL Injection",
+        "assistant": "شرح محفوظ عن SQL Injection.",
+        "target": "SQL Injection",
+        "intent": "cyber_explain",
+        "conversation_domain": "technical",
+        "context_kind": "dialogue",
+        "context_transition": "new_independent",
+    }]
+
+    for query in ("ماهي بلاد الرافدين؟", "وماذا عن بلاد الرافدين؟"):
+        parsed = dict(parse(
+            query,
+            context_entity=memory.active_context_entity(),
+        ))
+        assert "بلاد الرافدين" in parsed.get("target", "")
+        transition = manager._classify_context_transition(
+            "CHAT", parsed, text=query
+        )
+        assert transition.value == "explicit_switch"
+        assert manager._history_for_transition(transition, parsed) == []
