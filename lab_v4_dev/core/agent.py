@@ -301,8 +301,13 @@ class Agent:
         # This records phase ownership only; it does not re-route or re-parse.
         turn = TurnLifecycle(
             request_id=request.request_id or f"turn-{id(request):x}",
+            max_iterations=int(HARD_LIMITS.get("max_turn_iterations", 8)),
         ).transition("running")
-        control = TurnControl(turn.request_id)
+        control = TurnControl(
+            turn.request_id,
+            lifecycle=turn,
+            timeout_sec=HARD_LIMITS.get("turn_timeout_sec", 120),
+        )
         self._active_turn_control = control
         self._last_turn_lifecycle = turn
 
@@ -339,19 +344,25 @@ class Agent:
         except KeyboardInterrupt:
             # A user interrupt is a terminal cancellation, not a successful turn.
             control.cancel()
-            self._last_turn_lifecycle = turn.transition("aborted")
+            self._last_turn_lifecycle = control.finish("aborted")
             raise
         except Exception:
-            self._last_turn_lifecycle = turn.transition("error")
+            self._last_turn_lifecycle = control.finish("error")
             raise
         else:
             result_status = (
                 str(result.get("status") or "").casefold()
                 if isinstance(result, dict) else ""
             )
-            self._last_turn_lifecycle = turn.transition(
-                "aborted" if result_status in {"aborted", "cancelled"} else "completed"
-            )
+            if result_status in {"aborted", "cancelled"}:
+                terminal_phase = "aborted"
+            elif result_status == "budget_exhausted":
+                terminal_phase = "budget_exhausted"
+            elif result_status in {"error", "failed", "timeout"}:
+                terminal_phase = "error"
+            else:
+                terminal_phase = "completed"
+            self._last_turn_lifecycle = control.finish(terminal_phase)
         finally:
             self._active_turn_control = None
         dialogue_after = (
