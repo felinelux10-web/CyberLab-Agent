@@ -419,10 +419,22 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
                 current_time = None
             for candidate_index in fingerprints.get(fingerprint, []):
                 candidate = merged[candidate_index]
-                candidate_id = str(candidate.get("exchange_id") or "").strip()
-                # Distinct canonical IDs represent distinct user turns even
-                # when the text and timestamps happen to be identical.
-                if exchange_id and candidate_id and exchange_id != candidate_id:
+                candidate_index = candidate.get("exchange_index")
+                current_index = current.get("exchange_index")
+                # The writer may regenerate an ID while importing a legacy
+                # copy of the same exchange. When both records carry a
+                # canonical sequence number, differing indexes prove they
+                # are separate turns and must not be fingerprint-deduplicated.
+                try:
+                    candidate_index = int(candidate_index or 0)
+                    current_index = int(current_index or 0)
+                except (TypeError, ValueError):
+                    candidate_index = current_index = 0
+                if (
+                    candidate_index > 0
+                    and current_index > 0
+                    and candidate_index != current_index
+                ):
                     continue
                 try:
                     candidate_time = datetime.fromisoformat(
