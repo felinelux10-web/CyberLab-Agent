@@ -13,7 +13,6 @@ def _session_file() -> str:
 
 
 MAX_RECENT_SESSIONS = 5
-MAX_SESSION_INDEX = 100
 SESSION_SCHEMA_VERSION = 2
 
 
@@ -69,7 +68,7 @@ def _append_recent_archive(data: dict) -> None:
             archive[position] = {**archive[position], **summary}
         else:
             archive.append(summary)
-    archive = archive[-MAX_SESSION_INDEX:]
+    # The durable session index is unbounded; only UI views are limited.
     # The archive is the durable searchable index. The UI helper below still
     # returns only a small recent window for mobile/Termux memory limits.
     from lab_v4_dev.memory.intelligence import atomic_write_json
@@ -80,13 +79,20 @@ def _session_updated_key(item: dict) -> str:
     return str(item.get("updated_at") or item.get("timestamp") or item.get("created_at") or "")
 
 
-def get_recent_sessions() -> list:
-    """Return the most recently updated unique sessions, newest first."""
-    return sorted(
+def get_recent_sessions(limit: int | None = MAX_RECENT_SESSIONS) -> list:
+    """Return recent sessions; the durable index itself is never truncated."""
+    ordered = sorted(
         get_session_index(),
         key=_session_updated_key,
         reverse=True,
-    )[:MAX_RECENT_SESSIONS]
+    )
+    if limit is None:
+        return ordered
+    try:
+        limit = max(0, int(limit))
+    except (TypeError, ValueError):
+        limit = MAX_RECENT_SESSIONS
+    return ordered[:limit]
 
 
 def get_session_index() -> list:
@@ -115,7 +121,7 @@ def get_session_index() -> list:
             else:
                 positions[session_id] = len(result)
                 result.append(item)
-        return result[-MAX_SESSION_INDEX:]
+        return result
     except Exception:
         return []
 
@@ -710,9 +716,22 @@ def session_selector(raw: str) -> dict:
         "كم عدد الجلسات", "عدد الجلسات", "كم جلسة محفوظة",
         "كم عدد الجلسات المحفوظة", "عدد الجلسات المحفوظة",
         "كم عدد الجلسات السابقة", "عدد الجلسات السابقة",
+        "كم عددهم", "كم عددها", "هل يوجد جلسات", "هل توجد جلسات",
+        "هل يوجد جلسات محفوظة", "هل توجد جلسات محفوظة",
     ))
     if count_request and any(token in text for token in ("جلسة", "جلسات", "الجلسات")):
         return {"kind": "count", "report_mode": "compact"}
+
+    # Explicit latest-N requests are collection reads, not single-session follow-ups.
+    latest_n_match = re.search(r"(?:اخر|آخر)\s+(\d+)\s+جلس(?:ة|ات|ه)", text)
+    if latest_n_match and any(token in text for token in (
+        "ملخص", "لخص", "تلخيص", "استرجع", "اعرض", "اكتب", "جلسات",
+    )):
+        return {
+            "kind": "list",
+            "report_mode": "summaries",
+            "limit": int(latest_n_match.group(1)),
+        }
     # Resolve an explicit session number before broad latest-session fallbacks.
     # Allow descriptive words between "session" and its number, e.g.
     # "ملخص الجلسة المحفوظة رقم 30"; otherwise the request silently selects latest.
@@ -887,8 +906,15 @@ def session_selector(raw: str) -> dict:
         query = search_marker.group(1).strip() if search_marker else raw_text
         query = re.sub(r"^(?:موضوع|موضوع عن|الموضوع)\s+", "", query).strip()
         return {"kind": "search", "query": query, "report_mode": report_mode}
-    if any(token in text for token in ("ابحث في الجلسات", "ابحث عن جلسة", "جلسة مشروع", "جلسه مشروع", "جلسة إصلاح", "جلسة اختبار", "جلسه اختبار", "جلسة التي", "جلسه التي")):
+    if (
+        re.search(r"ابحث\s+(?:داخل|في)\s+(?:كل\s+)?(?:الجلسات|جلسات)", text)
+        or any(token in text for token in (
+            "ابحث في الجلسات", "ابحث عن جلسة", "جلسة مشروع", "جلسه مشروع",
+            "جلسة إصلاح", "جلسة اختبار", "جلسه اختبار", "جلسة التي", "جلسه التي",
+        ))
+    ):
         query = search_marker.group(1).strip() if search_marker else raw_text
+        query = re.sub(r"^(?:موضوع|الموضوع)\s+", "", query).strip()
         query = re.sub(r"^(?:جلسة|الجلسة|جلسه|الجلسه)\s+", "", query, flags=re.IGNORECASE).strip()
         return {"kind": "search", "query": query, "report_mode": report_mode}
     list_markers = (
