@@ -93,6 +93,11 @@ def _is_elaboration_only(text: str) -> bool:
         and all(word in _ELABORATION_FILLERS for word in words)
     )
 
+def _contains_reference_anchor(text: str) -> bool:
+    """Detect a named-subject phrase that actually points to prior dialogue."""
+    return any(word in _REFERENCE_ANCHORS for word in _tokens(text))
+
+
 def extract_file(text: str) -> str | None:
     """استخراج اسم الملف أو المسار"""
     # مسار كامل مع ~ أو /
@@ -126,6 +131,13 @@ def extract_concept(text: str) -> str | None:
             idx = text.find(prefix) + len(prefix)
             rest = text[idx:].strip()
             if rest and len(rest) > 2:
+                if (
+                    prefix in {"ما هو", "ما هي", "ماهو", "ماهي"}
+                    and _contains_reference_anchor(rest)
+                ):
+                    # "ماهي أحدث أفلام مثل هذه السلسلة؟" is a contextual
+                    # follow-up, not a new subject named by the remainder.
+                    continue
                 # خذ أول 4 كلمات
                 words = rest.split()[:4]
                 return " ".join(words)
