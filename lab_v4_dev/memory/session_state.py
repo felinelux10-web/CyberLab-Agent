@@ -133,6 +133,16 @@ def _recover_truncated_session_index(entries: list) -> list:
         str(item.get("session_id") or "").strip()
         for item in entries if isinstance(item, dict)
     }
+    # Atomic replacement of an existing detail file changes the directory
+    # mtime too. Only parse files whose filename is not already represented
+    # in the compact index; ordinary updates to known sessions need no recovery.
+    candidate_filenames = [
+        filename for filename in detail_filenames
+        if filename.endswith(".json") and filename[:-5] not in known
+    ]
+    if not candidate_filenames:
+        return entries
+
     recovered = []
     summary_fields = (
         "schema_version", "session_id", "created_at", "updated_at", "timestamp",
@@ -142,9 +152,7 @@ def _recover_truncated_session_index(entries: list) -> list:
         "relevant_files", "decisions", "open_questions", "project_root", "last_updated",
     )
     try:
-        for filename in detail_filenames:
-            if not filename.endswith(".json"):
-                continue
+        for filename in candidate_filenames:
             try:
                 with open(os.path.join(details_dir, filename), encoding="utf-8") as handle:
                     detail = json.load(handle)
