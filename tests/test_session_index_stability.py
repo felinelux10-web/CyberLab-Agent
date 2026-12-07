@@ -547,3 +547,28 @@ def test_sqlite_transcript_merge_preserves_distinct_identical_exchange_ids(monke
     assert [item["exchange_id"] for item in transcript] == [
         "exchange-one", "exchange-two",
     ]
+
+
+
+def test_append_only_dialogue_merge_reconciles_regenerated_id_by_exchange_index():
+    session_id = "regenerated-exchange-id"
+    legacy = {
+        "session_id": session_id,
+        "exchange_id": "legacy-json-id",
+        "exchange_index": 7,
+        "timestamp": "2026-12-07T04:00:00.000000",
+        "user": "صببت الجبس بسماكة ثلاثة سنتيمترات.",
+        "assistant": "تم تسجيل السماكة.",
+        "target": "الجبس",
+    }
+    sqlite_writer = {
+        **legacy,
+        "exchange_id": "sqlite-generated-id",
+    }
+
+    merged = session_state._merge_append_only_dialogue_archive(
+        [legacy], [sqlite_writer]
+    )
+
+    assert len(merged) == 1
+    assert merged[0]["exchange_index"] == 7

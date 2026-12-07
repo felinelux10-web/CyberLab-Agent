@@ -1530,10 +1530,18 @@ def _dialogue_archive_signature(item: dict) -> tuple:
     # A canonical exchange ID is the identity contract. Identical wording in
     # two distinct exchanges must not collapse into one transcript record.
     session_id = str(item.get("session_id") or "").strip()
+    try:
+        exchange_index = int(item.get("exchange_index") or 0)
+    except (TypeError, ValueError):
+        exchange_index = 0
+    if exchange_index > 0:
+        # The per-session sequence survives writer-ID regeneration and is
+        # the strongest bridge between a legacy JSON record and its SQLite row.
+        return ("sequence", session_id, exchange_index)
     exchange_id = str(item.get("exchange_id") or "").strip()
     if exchange_id:
         return ("exchange", session_id, exchange_id)
-    # Legacy records without IDs can only be reconciled by their raw signature.
+    # Legacy records without IDs or sequence numbers use their raw signature.
     return (
         "legacy",
         session_id,
