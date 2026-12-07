@@ -316,12 +316,16 @@ def test_legacy_mixed_work_dialogue_checkpoint_is_split_without_overwriting_work
 
 def test_session_index_retains_more_than_one_hundred_sessions(tmp_path, monkeypatch):
     archive_path = tmp_path / "session_archive.json"
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
     original = [
         {"session_id": f"session-{number}", "title": f"جلسة {number}", "updated_at": f"2026-11-{number:03d}"}
         for number in range(1, 101)
     ]
     archive_path.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
     monkeypatch.setattr(
         "lab_v4_dev.memory.intelligence.atomic_write_json",
         lambda path, value: archive_path.write_text(
