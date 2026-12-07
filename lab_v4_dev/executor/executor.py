@@ -176,7 +176,14 @@ class Executor:
 
         self.commands_run += 1
         result = (
-            run_shell(command, cancel_event=control.cancel_event)
+            run_shell(
+                command,
+                timeout=max(
+                    0.001,
+                    control.remaining_seconds(HARD_LIMITS["task_timeout_sec"]),
+                ),
+                cancel_event=control.cancel_event,
+            )
             if control is not None
             else run_shell(command)
         )
