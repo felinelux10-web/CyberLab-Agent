@@ -74,5 +74,19 @@ def ask(
                 "message": f"HTTP {r.status_code}: {r.text[:200]}",
             }
 
+    except requests.Timeout as e:
+        return {
+            "status": "error",
+            "code": "TIMEOUT",
+            "message": str(e) or "Groq request timed out",
+            "retryable": True,
+            "timeout": True,
+        }
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        return {
+            "status": "error",
+            "code": "PROVIDER_EXCEPTION",
+            "message": str(e),
+            "retryable": False,
+            "timeout": False,
+        }

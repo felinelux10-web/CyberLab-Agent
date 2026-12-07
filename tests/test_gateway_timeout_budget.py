@@ -101,3 +101,25 @@ def test_groq_provider_forwards_timeout_to_legacy_client(monkeypatch):
 
     assert response.status == "success"
     assert seen == [2345]
+
+
+def test_groq_client_classifies_timeout_and_uses_request_budget(monkeypatch):
+    import requests
+
+    from lab_v4_dev.llm import groq_client
+
+    seen = []
+
+    def timeout_post(*_args, **kwargs):
+        seen.append(kwargs.get("timeout"))
+        raise requests.Timeout("network timeout")
+
+    monkeypatch.setattr(groq_client, "_load_key", lambda: "test-key")
+    monkeypatch.setattr(groq_client.requests, "post", timeout_post)
+
+    result = groq_client.ask("hello", timeout_ms=2500)
+
+    assert seen == [2.5]
+    assert result["code"] == "TIMEOUT"
+    assert result["retryable"] is True
+    assert result["timeout"] is True
