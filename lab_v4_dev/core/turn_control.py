@@ -84,6 +84,9 @@ class TurnControl:
         with self._lock:
             if self._cancel_event.is_set() or not self._check_deadline():
                 return False
+            if self._lifecycle.iteration >= self._lifecycle.max_iterations:
+                self._mark_budget_exhausted()
+                return False
             if self._lifecycle.phase != "running":
                 raise RuntimeError(
                     f"cannot begin {phase} while turn is {self._lifecycle.phase}"
