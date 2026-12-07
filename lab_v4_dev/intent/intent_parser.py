@@ -468,6 +468,7 @@ def _agent_self_result(user_input: str) -> dict | None:
     intent = _AGENT_ACT_INTENTS.get(signal.get("conversation_act"))
     if not intent:
         return None
+    style_signal = classify_conversation_semantics(user_input)
     return {
         "intent": intent,
         "target": "",
@@ -480,7 +481,7 @@ def _agent_self_result(user_input: str) -> dict | None:
         "conversation_domain": "agent_self",
         "conversation_act": signal.get("conversation_act", "NONE"),
         "conversation_confidence": float(signal.get("confidence", 0.94)),
-        "response_attributes": {},
+        "response_attributes": dict(style_signal.get("response_attributes") or {}),
     }
 
 

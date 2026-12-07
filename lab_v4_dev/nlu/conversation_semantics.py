@@ -999,16 +999,32 @@ def classify_conversation_semantics(
                 "response_attributes": {},
                 "conversational": True,
             }
+        style_attributes = {}
+        if _has_any(bases, _COLLOQUIAL_MARKERS):
+            style_attributes["formality"] = "colloquial"
+        elif _has_any(bases, _FORMAL_MARKERS):
+            style_attributes["formality"] = "formal"
+        if _has_any(bases, _WARM_TONE_MARKERS | {"ودودا", "ودوداً"}):
+            style_attributes["tone"] = "warm"
         return {
             "conversation_domain": "agent_self",
             "conversation_act": _AGENT_QUERY_ACTS[intent_value],
             "confidence": 0.94,
-            "response_attributes": {},
+            "response_attributes": style_attributes,
             "conversational": True,
         }
 
     agent_signal = classify_agent_self_query(raw)
     if agent_signal and intent_value in _NON_EXECUTABLE_INTENTS:
+        style_attributes = dict(agent_signal.get("response_attributes") or {})
+        if _has_any(bases, _COLLOQUIAL_MARKERS):
+            style_attributes["formality"] = "colloquial"
+        elif _has_any(bases, _FORMAL_MARKERS):
+            style_attributes["formality"] = "formal"
+        if _has_any(bases, _WARM_TONE_MARKERS | {"ودودا", "ودوداً"}):
+            style_attributes["tone"] = "warm"
+        agent_signal = dict(agent_signal)
+        agent_signal["response_attributes"] = style_attributes
         return agent_signal
 
     # Natural-language requests to recover an interrupted discussion must be
@@ -1284,11 +1300,18 @@ def classify_conversation_semantics(
             act = None
 
         if act:
+            style_attributes = {}
+            if _has_any(bases, _COLLOQUIAL_MARKERS):
+                style_attributes["formality"] = "colloquial"
+            elif _has_any(bases, _FORMAL_MARKERS):
+                style_attributes["formality"] = "formal"
+            if _has_any(bases, _WARM_TONE_MARKERS | {"ودودا", "ودوداً"}):
+                style_attributes["tone"] = "warm"
             return {
                 "conversation_domain": "social",
                 "conversation_act": act,
                 "confidence": 0.88,
-                "response_attributes": {},
+                "response_attributes": style_attributes,
                 "conversational": True,
             }
 
