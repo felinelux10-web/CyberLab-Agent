@@ -25,7 +25,14 @@ def _load_key() -> str:
         pass
     return os.environ.get("GROQ_API_KEY", "")
 
-def ask(prompt: str, system: str = None, max_tokens: int = 800, model: str = None, temperature: float = 0.3) -> dict:
+def ask(
+    prompt: str,
+    system: str = None,
+    max_tokens: int = 800,
+    model: str = None,
+    temperature: float = 0.3,
+    timeout_ms: int = None,
+) -> dict:
     model = model or GROQ_MODEL
     key = _load_key()
     if not key:
@@ -49,7 +56,7 @@ def ask(prompt: str, system: str = None, max_tokens: int = 800, model: str = Non
                 "max_tokens" : max_tokens,
                 "temperature": temperature,
             },
-            timeout=30
+            timeout=(timeout_ms / 1000 if timeout_ms else 30)
         )
 
         if r.status_code == 200:

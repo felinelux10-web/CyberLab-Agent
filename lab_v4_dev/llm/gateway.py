@@ -3,6 +3,9 @@ CyberLab LLM Gateway
 P08 — Canonical Gateway Execution Boundary
 """
 
+from dataclasses import replace
+from time import monotonic
+
 from lab_v4_dev.llm.provider_registry import (
     get_provider,
     is_provider_available,
@@ -13,6 +16,7 @@ from lab_v4_dev.llm.model_router import route
 from lab_v4_dev.config.provider_config import (
     get_active_provider,
     get_fallback_provider,
+    get_timeout,
 )
 from lab_v4_dev.llm.contracts import (
     LLMRequest,
@@ -169,6 +173,14 @@ def _response_to_dict(resp: LLMResponse) -> dict:
     return out
 
 
+def _resolve_timeout_ms(timeout_ms):
+    """Resolve one positive, bounded timeout from the explicit request or config."""
+    value = get_timeout() if timeout_ms is None else timeout_ms
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("provider timeout_ms must be a positive integer")
+    return value
+
+
 def ask(
     prompt,
     system=None,
@@ -205,6 +217,20 @@ def ask(
             "error": {"code": "ROUTE_PROVIDER_DENIED", "message": "provider_allowed is false"},
         }
 
+    try:
+        timeout_ms = _resolve_timeout_ms(timeout_ms)
+    except (TypeError, ValueError) as exc:
+        return {
+            "status": "error",
+            "text": "تعذر بدء الطلب لأن مهلة المزود غير صالحة.",
+            "provider_used": "gateway",
+            "provider_chain": [],
+            "error": {
+                "code": "INVALID_PROVIDER_TIMEOUT",
+                "message": str(exc),
+            },
+        }
+
     request = _prepare_request(
         prompt=prompt,
         system=system,
@@ -220,6 +246,7 @@ def ask(
     fallback = get_fallback_provider()
 
     providers = _provider_chain(active, fallback)
+    deadline = monotonic() + (timeout_ms / 1000.0)
 
     last_error = None
     last_fallback = None
@@ -238,8 +265,25 @@ def ask(
         if provider is None:
             continue
 
+        remaining_ms = int((deadline - monotonic()) * 1000)
+        if remaining_ms < 1:
+            if last_error is None:
+                last_error = LLMResponse.failure(
+                    LLMError(
+                        code="TIMEOUT",
+                        message="Gateway provider time budget exhausted",
+                        provider="gateway",
+                        retryable=True,
+                        timeout=True,
+                    ),
+                    provider="gateway",
+                    model=request.model,
+                )
+            break
+
+        provider_request = replace(request, timeout_ms=remaining_ms)
         try:
-            result = provider.execute(request)
+            result = provider.execute(provider_request)
 
             if not isinstance(result, LLMResponse):
                 last_error = LLMResponse.failure(

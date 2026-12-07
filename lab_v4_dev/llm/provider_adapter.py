@@ -24,6 +24,12 @@ class LegacyProviderAdapter(BaseProvider):
         return self._name
 
     def execute(self, request: LLMRequest) -> LLMResponse:
+        # Canonical providers already implement the complete request contract;
+        # do not downgrade them to the legacy ask() signature and lose timeout
+        # or future request metadata at this adapter boundary.
+        if isinstance(self._provider, BaseProvider):
+            return self._provider.execute(request)
+
         try:
             result = self._provider.ask(
                 prompt=request.prompt,

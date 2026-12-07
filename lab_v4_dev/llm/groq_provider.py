@@ -24,6 +24,7 @@ class GroqProvider(BaseProvider):
                 max_tokens=request.max_tokens,
                 model=request.model,
                 temperature=request.temperature,
+                timeout_ms=request.timeout_ms,
             )
 
             if not isinstance(result, dict):
