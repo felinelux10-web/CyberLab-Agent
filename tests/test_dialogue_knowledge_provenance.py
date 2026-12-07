@@ -1580,6 +1580,8 @@ def test_raw_archive_reconciles_partial_full_transcript_with_bounded_archive():
     assert len(recovered) == 13
     assert [item["exchange_index"] for item in recovered] == list(range(1, 14))
     assert recovered[-1]["exchange_id"] == "exchange-13"
+    analysis = analyze_dialogue_session(session)
+    assert analysis["exchange_count"] == 13
 
 
 def test_raw_archive_reconciles_both_failed_attempt_archives():

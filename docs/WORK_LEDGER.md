@@ -1,0 +1,113 @@
+# Work Ledger — Dialogue and Memory Repair
+
+Last updated: 2026-12-07
+
+## Repository and execution boundary
+
+- Repository: `felinelux10-web/CyberLab-Agent`
+- Target branch: `work/FRIENDLY-DIALOGUE-REPAIR-01`
+- Current verified base before this ledger entry: `3545d50ace9a69e34fd5dc57e36c9ad04c24003b`
+- Work was applied to the existing remote repair branch only.
+- No `main`/ `master` branch was modified.
+- No changes were applied to the user's local Termux working copy in this phase.
+
+## Accepted repairs
+
+### 1. Late session-detail recovery
+
+Commit: `12db6bb4c7348e15d720245e2c784285b3a7f078`
+
+- Recovery no longer treats the first scan of an existing-but-empty details directory as final.
+- A details-directory signature is cached.
+- A changed directory signature triggers another recovery attempt.
+- Regression coverage: a legacy 100-entry index is scanned while the details directory is empty; an older detail file appears later and is recovered on the next lookup.
+
+### 2. Saved detail versus stale singleton cache
+
+Commit: `c145a178127fe29c2b0435fc15a4cb664c93877a`
+
+- `get_session_by_id` now prefers the exact per-session detail record.
+- The singleton `project_knowledge` cache is only a fallback when the detail file is absent or invalid.
+- Regression coverage verifies that a stale current checkpoint cannot shadow newer saved-session details.
+
+### 3. Required full-suite CI gate
+
+Commit: `dc009f08cf72e59f1147db43797f27da8bcc2407`
+
+- Removed `continue-on-error` from the full-suite job.
+- The full project test suite is now a required CI gate.
+
+### 4. Exchange identity and duplicate preservation
+
+Commits: `d0d9060bd41dc1a81313bf5c6ff613599ef0b8b7`, `6e0df3653c0bcc4ced9ded2ea22b17442ac58c37`
+
+- Distinct exchanges with identical text are preserved when their sequence numbers differ.
+- Legacy JSON and SQLite copies with regenerated writer IDs can still be reconciled when they share the same per-session exchange index.
+- The exchange ID remains an identity key; the sequence number is the stable cross-store reconciliation key when available.
+- Regression coverage includes both repeated identical user turns and regenerated legacy writer IDs.
+
+### 5. Named topic switching and Arabic entity extraction
+
+Commits: `17f2507bd1efdbeb77bdcb7b80ea3b9a39a1db5c`, `6d1633cf3c2d274cde3c11371fb3081b8da4c840`, `ec27e70ede36325aed183337e63dfd849cf96fbd`
+
+- Compact Arabic forms such as `ماهي` and `ماهو` are recognized without rewriting the user's original target text.
+- A named target in a `TOPIC_CONTINUATION_QUERY` or `SIMPLIFICATION_REQUEST` is compared with the active topic before implicit continuation is granted.
+- A different named target becomes an explicit branch switch; an already-known topic can be restored.
+- Contextual references such as `مثل هذه السلسلة` remain references and can inherit the active topic instead of becoming a fabricated new subject.
+- Regression coverage reconstructs the session-75 class of failure: a prior `SQL Injection` topic must not leak into a named question about `بلاد الرافدين`.
+
+### 6. Partial archive reconciliation
+
+Commit: `3545d50ace9a69e34fd5dc57e36c9ad04c24003b`
+
+- The raw dialogue reader now reconciles `transcript_archive`, `exchange_archive`, `failed_transcript_archive`, and `failed_exchange_archive`.
+- A non-empty transcript is no longer assumed complete.
+- Reconciliation uses session ID plus exchange ID and/or exchange sequence.
+- Empty fields can be repaired from another surviving copy.
+- Failed attempts are reconciled without duplicating copies already present in another archive.
+- Regression coverage models a partial full transcript containing 9 exchanges while the bounded archive retains all 13.
+
+## Verified CI evidence
+
+The current full-suite workflow is required, not advisory.
+
+At commit `3545d50`:
+
+- Dialogue/memory/knowledge regression job: **637 passed**.
+- Full project suite: **1252 passed**.
+- Full-suite runtime: 73.74 seconds.
+- Workflow conclusion: success.
+
+Earlier accepted checkpoints also passed their full suite:
+- `12db6bb`: 630 regression / 1245 full.
+- `c145a17`: 631 regression / 1246 full.
+- `dc009f0`: 631 regression / 1246 full.
+- `d0d9060`: 633 regression / 1248 full.
+- `6e0df36`: 634 regression / 1249 full.
+- `ec27e70`: 635 regression / 1250 full.
+- `3545d50`: 637 regression / 1252 full.
+
+Intermediate failed attempts were retained in branch history and corrected by later commits; they are not accepted endpoints.
+
+## Remaining verification work
+
+1. Run the real saved-session 72 restore/report on the user's local database after syncing this branch. The synthetic 9-versus-13 regression proves the archive merge rule, but cannot prove the contents of the user's local database.
+2. Run the real session-75 conversation sequence locally and verify the final route, selected target, and prompt history—not only parser output.
+3. Audit partial-write recovery across the JSON detail file, JSON index, and SQLite archive, including failures between successive writes.
+4. Audit provider gating and local-first behavior for social, factual, saved-session, and tool routes.
+5. Re-run the Android/Termux startup and the full local test suite after the remote branch is synced.
+6. Keep architectural refactoring of the large `ConversationManager.process` out of scope until these behavioral contracts are verified; do not split modules merely to reduce file length.
+
+## Local sync procedure
+
+After the remote work is accepted, sync only the existing repair branch from Termux:
+
+```bash
+cd ~/cyberlab_agent || return
+BRANCH="work/FRIENDLY-DIALOGUE-REPAIR-01"
+git fetch origin "$BRANCH" || return
+git merge --ff-only "origin/$BRANCH" || return
+git status --short
+```
+
+Do not reset, stash, delete user files, or switch branches as part of this sync.
