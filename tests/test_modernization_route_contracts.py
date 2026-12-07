@@ -100,3 +100,44 @@ def test_event_loop_accepts_only_prepared_execution_requests():
 
     with pytest.raises(TypeError, match="PreparedExecutionRequest"):
         loop.submit_prepared("run status")
+
+
+def test_turn_lifecycle_allows_bounded_model_tool_cycles():
+    from lab_v4_dev.core.contracts import TurnLifecycle
+
+    lifecycle = TurnLifecycle(request_id="turn-1", max_iterations=2)
+    lifecycle = lifecycle.transition("running")
+    lifecycle = lifecycle.transition("waiting_for_model")
+    lifecycle = lifecycle.transition("running")
+    lifecycle = lifecycle.transition("tool_pending")
+    lifecycle = lifecycle.transition("running")
+    lifecycle = lifecycle.transition("completed")
+
+    assert lifecycle.phase == "completed"
+    assert lifecycle.iteration == 2
+
+
+def test_turn_lifecycle_rejects_invalid_and_late_transitions():
+    from lab_v4_dev.core.contracts import TurnLifecycle
+
+    lifecycle = TurnLifecycle(request_id="turn-2")
+    with pytest.raises(ValueError, match="invalid turn transition"):
+        lifecycle.transition("completed")
+
+    completed = lifecycle.transition("running").transition("completed")
+    with pytest.raises(ValueError, match="invalid turn transition"):
+        completed.transition("running")
+
+
+def test_turn_lifecycle_enforces_iteration_budget():
+    from lab_v4_dev.core.contracts import TurnLifecycle
+
+    lifecycle = TurnLifecycle(request_id="turn-3", max_iterations=1)
+    lifecycle = (
+        lifecycle.transition("running")
+        .transition("waiting_for_model")
+        .transition("running")
+        .transition("waiting_for_model")
+    )
+    with pytest.raises(RuntimeError, match="iteration budget exhausted"):
+        lifecycle.transition("running")

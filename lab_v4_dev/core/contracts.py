@@ -10,7 +10,7 @@ changed by this module.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Dict
 from collections.abc import Mapping as MappingABC
 
@@ -249,6 +249,73 @@ EVIDENCE_SCOPES = frozenset({
     "work_state",
     "user_memory",
 })
+
+
+TURN_PHASES = frozenset({
+    "accepted",
+    "running",
+    "waiting_for_model",
+    "tool_pending",
+    "completed",
+    "aborted",
+    "error",
+})
+
+_TURN_TRANSITIONS = {
+    "accepted": frozenset({"running", "aborted", "error"}),
+    "running": frozenset({
+        "waiting_for_model", "tool_pending", "completed", "aborted", "error",
+    }),
+    "waiting_for_model": frozenset({"running", "completed", "aborted", "error"}),
+    "tool_pending": frozenset({"running", "completed", "aborted", "error"}),
+    "completed": frozenset(),
+    "aborted": frozenset(),
+    "error": frozenset(),
+}
+
+
+@dataclass(frozen=True)
+class TurnLifecycle:
+    """Bounded, immutable state machine for one request turn.
+
+    This contract describes a turn without owning routing, model calls, tools,
+    or persistence. The runtime may carry it later, but no downstream phase
+    may use it to issue a second RouteDecision.
+    """
+
+    request_id: str
+    phase: str = "accepted"
+    session_id: str | None = None
+    exchange_id: str | None = None
+    iteration: int = 0
+    max_iterations: int = 8
+
+    def __post_init__(self) -> None:
+        if not str(self.request_id).strip():
+            raise ValueError("request_id must be non-empty")
+        if self.phase not in TURN_PHASES:
+            raise ValueError(f"invalid turn phase: {self.phase}")
+        if isinstance(self.iteration, bool) or int(self.iteration) < 0:
+            raise ValueError("iteration must be a non-negative integer")
+        if isinstance(self.max_iterations, bool) or int(self.max_iterations) < 1:
+            raise ValueError("max_iterations must be a positive integer")
+        if int(self.iteration) > int(self.max_iterations):
+            raise ValueError("iteration cannot exceed max_iterations")
+
+    def transition(self, next_phase: str) -> "TurnLifecycle":
+        """Return the next state or reject an invalid/late transition."""
+        if next_phase not in TURN_PHASES:
+            raise ValueError(f"invalid turn phase: {next_phase}")
+        if next_phase not in _TURN_TRANSITIONS[self.phase]:
+            raise ValueError(
+                f"invalid turn transition: {self.phase} -> {next_phase}"
+            )
+        next_iteration = self.iteration
+        if next_phase == "running" and self.phase in {"waiting_for_model", "tool_pending"}:
+            next_iteration += 1
+            if next_iteration > self.max_iterations:
+                raise RuntimeError("turn iteration budget exhausted")
+        return replace(self, phase=next_phase, iteration=next_iteration)
 
 
 @dataclass(frozen=True)
