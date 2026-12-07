@@ -15,6 +15,7 @@ def _session_file() -> str:
 MAX_RECENT_SESSIONS = 5
 SESSION_SCHEMA_VERSION = 2
 _SESSION_INDEX_RECOVERY_ATTEMPTED = False
+_SESSION_INDEX_RECOVERY_SIGNATURE = None
 
 
 def _archive_file() -> str:
@@ -103,14 +104,32 @@ def _recover_truncated_session_index(entries: list) -> list:
     process and only when the old archive is at the legacy cap, avoiding a
     directory scan on every ordinary lookup.
     """
-    global _SESSION_INDEX_RECOVERY_ATTEMPTED
-    if _SESSION_INDEX_RECOVERY_ATTEMPTED or len(entries) < 100:
+    global _SESSION_INDEX_RECOVERY_ATTEMPTED, _SESSION_INDEX_RECOVERY_SIGNATURE
+    if len(entries) < 100:
         return entries
     try:
-        detail_filenames = os.listdir(_details_dir())
+        details_dir = _details_dir()
+        detail_filenames = os.listdir(details_dir)
+        directory_stat = os.stat(details_dir)
+        directory_mtime_ns = getattr(
+            directory_stat, "st_mtime_ns",
+            int(directory_stat.st_mtime * 1_000_000_000),
+        )
+        directory_signature = (
+            directory_mtime_ns,
+            tuple(sorted(detail_filenames)),
+        )
     except OSError:
+        # The details directory may be created after startup. Do not consume
+        # the recovery attempt until the directory can actually be inspected.
+        return entries
+    if (
+        _SESSION_INDEX_RECOVERY_ATTEMPTED
+        and directory_signature == _SESSION_INDEX_RECOVERY_SIGNATURE
+    ):
         return entries
     _SESSION_INDEX_RECOVERY_ATTEMPTED = True
+    _SESSION_INDEX_RECOVERY_SIGNATURE = directory_signature
 
     known = {
         str(item.get("session_id") or "").strip()
@@ -129,7 +148,7 @@ def _recover_truncated_session_index(entries: list) -> list:
             if not filename.endswith(".json"):
                 continue
             try:
-                with open(os.path.join(_details_dir(), filename), encoding="utf-8") as handle:
+                with open(os.path.join(details_dir, filename), encoding="utf-8") as handle:
                     detail = json.load(handle)
             except (OSError, ValueError, TypeError):
                 continue
