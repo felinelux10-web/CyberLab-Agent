@@ -1442,9 +1442,11 @@ class ConversationManager:
             )
             if active_report_followup:
                 selected_saved_session_id = active_report_id
-            elif explicit_session_selector.get("kind") == "none":
-                # An unrelated new request releases the report lock. Explicit
-                # saved-session selection will replace it after resolution.
+            elif not active_report_followup:
+                # Any request that is not an authorized follow-up releases the
+                # previous report owner. This includes a new collection search,
+                # count, list, or explicit selection; none may inherit the old
+                # session merely because the previous report lock is still active.
                 self.active_report_session_id = None
                 self.active_report_topic_filter = None
                 if self.context_lock.reason == "saved_session_selection":
