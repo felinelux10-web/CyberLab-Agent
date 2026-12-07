@@ -1355,6 +1355,15 @@ class ConversationManager:
         return self._attach_route_decision(result, decision)
 
     def process(self, user_input: str, *, _restore_context: dict | None = None) -> dict:
+        control = current_turn_control()
+        if control is not None and control.cancelled:
+            return {
+                "status": "aborted",
+                "source": "turn_cancelled",
+                "text": "تم إلغاء الطلب قبل بدء معالجته.",
+                "executed": False,
+            }
+
         # Session boundaries take precedence over pending clarifications and all
         # NLU/context resolution. A new dialogue must never inherit old state.
         if self._is_new_dialogue_session_request(user_input):

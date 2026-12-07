@@ -50,7 +50,32 @@ def run_shell(command: str, timeout: int = None, cancel_event=None) -> dict:
 
     try:
         argv = _parse_command(command)
-        if cancel_event is not None and cancel_event.is_set():
+
+        # Preserve the established subprocess.run path for ordinary callers.
+        # Popen polling is used only when a live cancellation signal is present.
+        if cancel_event is None:
+            result = subprocess.run(
+                argv,
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            if result.returncode != 0:
+                return {
+                    "status": "failed",
+                    "stdout": result.stdout.strip(),
+                    "stderr": result.stderr.strip(),
+                    "code": result.returncode,
+                }
+            return {
+                "status": "ok",
+                "stdout": result.stdout.strip(),
+                "stderr": result.stderr.strip(),
+                "code": result.returncode,
+            }
+
+        if cancel_event.is_set():
             return {
                 "status": "aborted",
                 "stdout": "",
@@ -118,6 +143,13 @@ def run_shell(command: str, timeout: int = None, cancel_event=None) -> dict:
             "stdout": (stdout or "").strip(),
             "stderr": (stderr or "").strip(),
             "code": process.returncode,
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "status": "timeout",
+            "stdout": "",
+            "stderr": f"timeout after {timeout}s",
+            "code": -1,
         }
     except ValueError as e:
         return {
