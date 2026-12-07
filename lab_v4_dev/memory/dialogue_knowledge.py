@@ -530,7 +530,7 @@ def _raw_exchange_archive(data: dict) -> tuple[str, list[dict]]:
     if not session_id:
         return "", []
 
-    def completed_records(archive):
+    def valid_records(archive, *, failed_only=False):
         records = []
         for item in (archive if isinstance(archive, list) else []):
             if (
@@ -542,76 +542,106 @@ def _raw_exchange_archive(data: dict) -> tuple[str, list[dict]]:
             item_session_id = str(item.get("session_id") or "").strip()
             if item_session_id and item_session_id != session_id:
                 continue
+            if failed_only and not item.get("response_failed"):
+                continue
             if not (
                 str(item.get("user") or "").strip()
                 or str(item.get("assistant") or "").strip()
                 or item.get("response_failed")
             ):
                 continue
-            records.append(item)
+            records.append(dict(item))
         return records
 
-    # A non-empty full transcript can still contain only clarification or
-    # boundary records. In that case use the bounded legacy archive as the
-    # only available completed-evidence fallback.
-    completed = completed_records(dialogue.get("transcript_archive"))
-    has_completed_evidence = any(
-        not item.get("recall_only")
-        and not item.get("response_failed")
-        and str(item.get("assistant") or "").strip()
-        for item in completed
+    # The full transcript is preferred, but it is not assumed complete merely
+    # because it contains some valid exchanges. Reconcile it with the bounded
+    # archive and both failed-attempt archives so a partial transcript cannot
+    # silently hide exchanges that still survive in another durable window.
+    archives = (
+        valid_records(dialogue.get("transcript_archive")),
+        valid_records(dialogue.get("exchange_archive")),
+        valid_records(dialogue.get("failed_transcript_archive"), failed_only=True),
+        valid_records(dialogue.get("failed_exchange_archive"), failed_only=True),
     )
-    if not has_completed_evidence:
-        fallback = completed_records(dialogue.get("exchange_archive"))
-        seen = {
-            str(item.get("exchange_id") or _exchange_source_fingerprint(item))
-            for item in completed
-        }
-        for item in fallback:
-            signature = str(item.get("exchange_id") or _exchange_source_fingerprint(item))
-            if signature not in seen:
-                completed.append(item)
-                seen.add(signature)
 
-    failed_archive = dialogue.get("failed_transcript_archive")
-    if not isinstance(failed_archive, list) or not failed_archive:
-        failed_archive = dialogue.get("failed_exchange_archive") or []
-    ordered_records = [(index, item) for index, item in enumerate(completed)]
-    source_order = len(ordered_records)
-    for item in failed_archive:
-        if (
-            not isinstance(item, dict)
-            or item.get("state_boundary_only")
-            or not _is_dialogue_scope_exchange(item)
-        ):
-            continue
-        item_session_id = str(item.get("session_id") or "").strip()
-        if item_session_id and item_session_id != session_id:
-            continue
-        if not item.get("response_failed"):
-            continue
-        if not (
-            str(item.get("user") or "").strip()
-            or str(item.get("assistant") or "").strip()
-            or item.get("response_failed")
-        ):
-            continue
-        ordered_records.append((source_order, item))
-        source_order += 1
+    merged = []
+    identity_positions = {}
 
-    # Timestamps provide a reliable cross-archive ordering signal. If any
-    # legacy exchange lacks one, retain persisted archive order instead of
-    # lexically sorting IDs such as ":10" before ":2".
-    if ordered_records and all(
-        str(item.get("timestamp") or item.get("created_at") or "").strip()
-        for _, item in ordered_records
+    for archive in archives:
+        for item in archive:
+            item_session_id = str(item.get("session_id") or session_id).strip()
+            exchange_id = str(item.get("exchange_id") or "").strip()
+            try:
+                exchange_index = int(item.get("exchange_index") or 0)
+            except (TypeError, ValueError):
+                exchange_index = 0
+
+            identities = []
+            if exchange_id:
+                identities.append(("id", item_session_id, exchange_id))
+            if exchange_index > 0:
+                identities.append(("sequence", item_session_id, exchange_index))
+            if not identities:
+                identities.append((
+                    "fingerprint",
+                    item_session_id,
+                    _exchange_source_fingerprint(item),
+                ))
+
+            duplicate_index = next(
+                (
+                    identity_positions[key]
+                    for key in identities
+                    if key in identity_positions
+                ),
+                None,
+            )
+            if duplicate_index is not None:
+                existing = merged[duplicate_index]
+                # Keep the first archive's substantive values, but repair
+                # empty fields from a surviving copy in another archive.
+                for key, value in item.items():
+                    if (
+                        existing.get(key) in (None, "", [], {})
+                        and value not in (None, "", [], {})
+                    ):
+                        existing[key] = value
+
+                existing_id = str(existing.get("exchange_id") or "").strip()
+                if exchange_id and exchange_id != existing_id:
+                    aliases = set(existing.get("merged_exchange_ids") or [])
+                    if existing_id:
+                        aliases.add(existing_id)
+                    aliases.add(exchange_id)
+                    existing["merged_exchange_ids"] = sorted(aliases)
+
+                for identity in identities:
+                    identity_positions.setdefault(identity, duplicate_index)
+                continue
+
+            position = len(merged)
+            merged.append(item)
+            for identity in identities:
+                identity_positions[identity] = position
+
+    # Sequence numbers are the strongest chronological contract. If legacy
+    # data lacks them, timestamps are used only when every record has one;
+    # otherwise source archive order is retained.
+    if merged and all(
+        int(item.get("exchange_index") or 0) > 0
+        for item in merged
     ):
-        ordered_records.sort(
-            key=lambda pair: str(
-                pair[1].get("timestamp") or pair[1].get("created_at") or ""
+        merged.sort(key=lambda item: int(item.get("exchange_index") or 0))
+    elif merged and all(
+        str(item.get("timestamp") or item.get("created_at") or "").strip()
+        for item in merged
+    ):
+        merged.sort(
+            key=lambda item: str(
+                item.get("timestamp") or item.get("created_at") or ""
             )
         )
-    return session_id, [item for _, item in ordered_records]
+    return session_id, merged
 
 
 def retrieve_dialogue_exchanges(data: dict) -> tuple[str, list[dict]]:

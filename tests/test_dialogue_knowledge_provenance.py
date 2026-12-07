@@ -14,6 +14,7 @@ from lab_v4_dev.memory.dialogue_knowledge import (
     format_dialogue_analysis_report,
     format_dialogue_evidence_answer,
     retrieve_dialogue_evidence,
+    retrieve_dialogue_exchanges,
 )
 
 
@@ -1544,3 +1545,72 @@ def test_sqlite_session_hydration_preserves_failed_exchange_provenance(monkeypat
     assert evidence
     assert all(item["exchange_id"] != "failed-exchange" for item in evidence)
     assert any(item["exchange_id"] == "completed-exchange" for item in evidence)
+
+
+
+def test_raw_archive_reconciles_partial_full_transcript_with_bounded_archive():
+    sid = "partial-thirteen-exchange-session"
+    exchanges = [
+        {
+            "session_id": sid,
+            "exchange_id": f"exchange-{index}",
+            "exchange_index": index,
+            "timestamp": f"2026-11-23T12:{index:02d}:00",
+            "target": "الموضوع المحفوظ",
+            "user": f"رسالة المستخدم رقم {index}",
+            "assistant": f"رد الوكيل رقم {index}",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        }
+        for index in range(1, 14)
+    ]
+    session = {
+        "session_id": sid,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": sid,
+            "transcript_archive": exchanges[:9],
+            "exchange_archive": exchanges,
+        },
+    }
+
+    resolved_id, recovered = retrieve_dialogue_exchanges(session)
+
+    assert resolved_id == sid
+    assert len(recovered) == 13
+    assert [item["exchange_index"] for item in recovered] == list(range(1, 14))
+    assert recovered[-1]["exchange_id"] == "exchange-13"
+
+
+def test_raw_archive_reconciles_both_failed_attempt_archives():
+    sid = "partial-failed-attempt-session"
+    failed = [
+        {
+            "session_id": sid,
+            "exchange_id": f"failed-{index}",
+            "exchange_index": index,
+            "timestamp": f"2026-11-23T13:{index:02d}:00",
+            "target": "موضوع محفوظ",
+            "user": f"سؤال فشل رقمه {index}",
+            "assistant": "",
+            "response_failed": True,
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        }
+        for index in range(1, 3)
+    ]
+    session = {
+        "session_id": sid,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": sid,
+            "failed_transcript_archive": failed[:1],
+            "failed_exchange_archive": failed,
+        },
+    }
+
+    resolved_id, recovered = retrieve_dialogue_exchanges(session)
+
+    assert resolved_id == sid
+    assert len(recovered) == 2
+    assert [item["exchange_id"] for item in recovered] == ["failed-1", "failed-2"]
