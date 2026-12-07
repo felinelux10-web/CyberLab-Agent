@@ -6379,6 +6379,14 @@ class ConversationManager:
                     "source": "turn_cancelled",
                     "executed": False,
                 }
+            if (generated or {}).get("status") == "budget_exhausted":
+                return {
+                    **base,
+                    "status": "budget_exhausted",
+                    "text": str((generated or {}).get("text") or "انتهت ميزانية الطلب."),
+                    "source": "turn_budget",
+                    "executed": False,
+                }
             answer = str((generated or {}).get("text") or "").strip()
             if (generated or {}).get("status") == "success" and answer:
                 return {**base, "text": answer}
@@ -7338,6 +7346,16 @@ class ConversationManager:
                     "text": str(result.get("text") or "تم إلغاء الطلب."),
                     "mode": mode,
                     "source": "turn_cancelled",
+                    "executed": False,
+                }
+
+            if result.get("status") == "budget_exhausted":
+                return {
+                    "status": "budget_exhausted",
+                    "intent": (parsed or {}).get("intent", mode.lower()),
+                    "text": str(result.get("text") or "انتهت ميزانية الطلب."),
+                    "mode": mode,
+                    "source": "turn_budget",
                     "executed": False,
                 }
 
