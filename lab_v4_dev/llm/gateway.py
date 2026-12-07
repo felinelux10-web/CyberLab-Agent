@@ -182,6 +182,37 @@ def _resolve_timeout_ms(timeout_ms):
     return value
 
 
+def _turn_control_response(status, providers=None):
+    if status == "budget_exhausted":
+        return {
+            "status": "budget_exhausted",
+            "text": "انتهت ميزانية زمن أو تكرار الطلب قبل اكتماله.",
+            "provider_used": None,
+            "provider_chain": list(providers or []),
+            "error": {"code": "TURN_BUDGET_EXHAUSTED", "message": "Turn time or iteration budget exhausted"},
+        }
+    return {
+        "status": "aborted",
+        "text": "تم إلغاء الطلب أثناء انتظار المزود.",
+        "provider_used": None,
+        "provider_chain": list(providers or []),
+        "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
+    }
+
+
+def _resume_model_wait(control, providers=None):
+    if control is None:
+        return None
+    if control.cancelled:
+        return _turn_control_response("aborted", providers)
+    if not control.resume():
+        return _turn_control_response(
+            "budget_exhausted" if control.budget_exhausted else "aborted",
+            providers,
+        )
+    return None
+
+
 def ask(
     prompt,
     system=None,
@@ -230,6 +261,11 @@ def ask(
 
     try:
         timeout_ms = _resolve_timeout_ms(timeout_ms)
+        if control is not None:
+            remaining_ms = control.remaining_ms()
+            if remaining_ms < 1:
+                return _turn_control_response("budget_exhausted")
+            timeout_ms = min(timeout_ms, remaining_ms)
     except (TypeError, ValueError) as exc:
         return {
             "status": "error",
@@ -257,6 +293,11 @@ def ask(
     fallback = get_fallback_provider()
 
     providers = _provider_chain(active, fallback)
+    if control is not None and not control.begin_wait("waiting_for_model"):
+        return _turn_control_response(
+            "budget_exhausted" if control.budget_exhausted else "aborted",
+            providers,
+        )
     deadline = monotonic() + (timeout_ms / 1000.0)
 
     last_error = None
@@ -304,14 +345,11 @@ def ask(
                 }
 
             result = provider.execute(provider_request)
-            if control is not None and control.cancelled:
-                return {
-                    "status": "aborted",
-                    "text": "تم إلغاء الطلب أثناء انتظار المزود.",
-                    "provider_used": None,
-                    "provider_chain": providers,
-                    "error": {"code": "TURN_ABORTED", "message": "Turn cancellation requested"},
-                }
+            if control is not None:
+                if control.cancelled:
+                    return _turn_control_response("aborted", providers)
+                if control.remaining_ms() < 1:
+                    return _turn_control_response("budget_exhausted", providers)
 
             if not isinstance(result, LLMResponse):
                 last_error = LLMResponse.failure(
@@ -394,7 +432,9 @@ def ask(
                 getattr(result, "fallback_used", False)
             )
 
-            # Successful LLMResponse — convert to dict for callers
+            terminal = _resume_model_wait(control, providers)
+            if terminal is not None:
+                return terminal
             return _response_to_dict(result)
 
         except (TimeoutError, Exception) as exc:
@@ -415,6 +455,10 @@ def ask(
                 provider=name,
                 model=request.model,
             )
+
+    terminal = _resume_model_wait(control, providers)
+    if terminal is not None:
+        return terminal
 
     if last_fallback is not None and last_error is None:
         last_fallback.metadata = dict(last_fallback.metadata or {})
