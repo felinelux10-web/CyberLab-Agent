@@ -8,7 +8,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         load_session, recoverable_work_checkpoint,
         build_session_restore_summary, build_session_brief_summary,
         build_all_sessions_report, analyze_session, get_session_by_id,
-        get_session_by_number, get_session_index, search_sessions,
+        get_session_by_number, get_session_index, get_recent_sessions, search_sessions,
         get_session_type_counts,
     )
     selector = session_selector or {}
@@ -91,7 +91,12 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         lines.append("اكتب طلبًا يذكر موضوع الجلسة للعودة إليها.")
         return {"status": "success", "intent": intent, "text": "\n".join(lines), "sessions": candidates}
     if selector.get("kind") == "list":
-        candidates = get_session_index()
+        requested_limit = selector.get("limit")
+        candidates = (
+            get_recent_sessions(limit=requested_limit)
+            if requested_limit is not None
+            else get_session_index()
+        )
         requested_session_type = str(selector.get("session_type") or "").casefold()
         if requested_session_type == "work":
             # Work means every saved record except dialogue-only
