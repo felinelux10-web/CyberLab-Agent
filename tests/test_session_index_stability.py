@@ -490,3 +490,60 @@ def test_exact_session_detail_overrides_stale_current_checkpoint(monkeypatch):
 
     assert resolved["title"] == "التفاصيل المحفوظة الأحدث"
     assert resolved["dialogue_state"]["session_id"] == session_id
+
+
+
+def test_append_only_dialogue_merge_preserves_repeated_exchange_ids():
+    session_id = "repeated-identical-exchanges"
+    first = {
+        "session_id": session_id,
+        "exchange_id": "exchange-one",
+        "timestamp": "2026-12-07T04:00:00.000000",
+        "user": "كرر هذا السؤال.",
+        "assistant": "هذا هو الرد نفسه.",
+        "target": "موضوع متكرر",
+    }
+    second = {
+        **first,
+        "exchange_id": "exchange-two",
+    }
+
+    merged = session_state._merge_append_only_dialogue_archive([first], [second])
+
+    assert [item["exchange_id"] for item in merged] == [
+        "exchange-one", "exchange-two",
+    ]
+
+
+def test_sqlite_transcript_merge_preserves_distinct_identical_exchange_ids(monkeypatch):
+    session_id = "repeated-sqlite-exchanges"
+    timestamp = "2026-12-07T04:00:00.000000"
+    exchanges = [
+        {
+            "session_id": session_id,
+            "exchange_id": exchange_id,
+            "exchange_index": index,
+            "timestamp": timestamp,
+            "user": "كرر هذا السؤال.",
+            "assistant": "هذا هو الرد نفسه.",
+            "target": "موضوع متكرر",
+        }
+        for index, exchange_id in enumerate(("exchange-one", "exchange-two"), 1)
+    ]
+    monkeypatch.setattr(
+        session_state,
+        "_load_sqlite_dialogue_exchanges",
+        lambda requested_id: exchanges if requested_id == session_id else [],
+    )
+    record = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "dialogue_state": {"session_id": session_id, "transcript_archive": []},
+    }
+
+    merged = session_state._attach_sqlite_dialogue_transcript(record, session_id)
+    transcript = merged["dialogue_state"]["transcript_archive"]
+
+    assert [item["exchange_id"] for item in transcript] == [
+        "exchange-one", "exchange-two",
+    ]

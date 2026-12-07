@@ -419,6 +419,11 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
                 current_time = None
             for candidate_index in fingerprints.get(fingerprint, []):
                 candidate = merged[candidate_index]
+                candidate_id = str(candidate.get("exchange_id") or "").strip()
+                # Distinct canonical IDs represent distinct user turns even
+                # when the text and timestamps happen to be identical.
+                if exchange_id and candidate_id and exchange_id != candidate_id:
+                    continue
                 try:
                     candidate_time = datetime.fromisoformat(
                         str(candidate.get("timestamp") or candidate.get("created_at") or "")
@@ -1510,7 +1515,16 @@ def save_recoverable_checkpoint(*, active_goal: str = "", next_step: str = "",
     return data
 
 def _dialogue_archive_signature(item: dict) -> tuple:
+    # A canonical exchange ID is the identity contract. Identical wording in
+    # two distinct exchanges must not collapse into one transcript record.
+    session_id = str(item.get("session_id") or "").strip()
+    exchange_id = str(item.get("exchange_id") or "").strip()
+    if exchange_id:
+        return ("exchange", session_id, exchange_id)
+    # Legacy records without IDs can only be reconciled by their raw signature.
     return (
+        "legacy",
+        session_id,
         str(item.get("timestamp") or item.get("created_at") or ""),
         str(item.get("user") or ""),
         str(item.get("assistant") or ""),
