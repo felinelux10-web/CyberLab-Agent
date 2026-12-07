@@ -6,7 +6,8 @@ Last updated: 2026-12-07
 
 - Repository: `felinelux10-web/CyberLab-Agent`
 - Target branch: `work/FRIENDLY-DIALOGUE-REPAIR-01`
-- Current verified base before this ledger entry: `4bbfc4d28f714db4d61e970eb3eb5d89c734d4ae`
+- Previous accepted behavioral baseline before Phase B: `4bbfc4d28f714db4d61e970eb3eb5d89c734d4ae`
+- Current remote Phase B checkpoint: `1ed39b69d95cc0c8157b019d233dd24aada47656`
 - Work was applied to the existing remote repair branch only.
 - No `main`/ `master` branch was modified.
 - No changes were applied to the user's local Termux working copy in this phase.
@@ -94,6 +95,28 @@ Commit: `1c1ac3072040a7b7c6628b7279c5c0099d9366ef`
 - The recovery pass now parses only JSON filenames not represented in the compact index.
 - Atomic replacement of a known session detail file no longer causes every known detail JSON file to be re-read.
 
+
+### 10. Phase B — bounded turn lifecycle
+
+<badge>Completed on the remote repair branch</badge>
+
+Final implementation checkpoint: `1ed39b69d95cc0c8157b019d233dd24aada47656`.
+
+- Added configurable `HARD_LIMITS` values: `max_turn_iterations=8` and `turn_timeout_sec=120`.
+- `TurnControl` now owns a request-scoped monotonic deadline, cancellation event, synchronized lifecycle snapshot, and iteration accounting.
+- The next model/tool wait is rejected before it starts when the iteration budget is exhausted; the budget is not discovered only after an extra call.
+- `Agent.run` maps completion, cancellation, errors, and budget exhaustion to explicit terminal lifecycle phases. It also checks the deadline after local-only processing, so a turn that never calls a model or tool cannot silently exceed its budget.
+- The LLM gateway marks model waits, caps provider timeout by the remaining overall turn deadline, and checks cancellation before/after provider calls. Cancellation prevents the configured fallback from being attempted afterward.
+- `EventLoop` marks tool waits, checks cancellation and budget around execution, and returns budget exhaustion separately from user cancellation.
+- `Executor` passes the remaining turn deadline to the shell runner. The existing cancellation event is propagated to the running process.
+- `ConversationManager` preserves the explicit `budget_exhausted` result instead of converting it into a generic provider error.
+- Regression coverage includes pre-emptive iteration limits, local-only turn deadlines, provider and shell timeout caps, cancellation during a provider wait with fallback suppression, direct shell-process termination, and cancellation propagated through `EventLoop → Executor → shell_runner`.
+
+**Cancellation boundary:** provider adapters use synchronous HTTP requests. A cancellation request cannot forcibly kill an in-flight `requests` call; it is observed when that call returns or reaches its bounded provider timeout. The gateway does not start another provider after cancellation. Shell-process cancellation is polled and terminates the process.
+
+No Phase C work was started. The remote changes have not been synced into the user's local Termux copy.
+
+
 ## Verified CI evidence
 
 The current full-suite workflow is required, not advisory.
@@ -132,6 +155,13 @@ At commit `4bbfc4d`:
 - Full project suite: **1254 passed**.
 - Full-suite runtime: 71.57 seconds.
 - Workflow conclusion: success.
+
+At Phase B completion commit `1ed39b6` (workflow run 1140):
+
+- Dialogue/memory/knowledge regression job: **639 passed**.
+- Full project suite: **1289 passed**.
+- Full-suite runtime: 43.71 seconds.
+- Both workflow jobs: success.
 
 Earlier accepted checkpoints also passed their full suite:
 - `12db6bb`: 630 regression / 1245 full.
