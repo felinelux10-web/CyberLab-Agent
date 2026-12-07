@@ -94,8 +94,7 @@ def test_turn_control_enforces_runtime_iteration_budget():
     assert control.resume() is True
     assert control.lifecycle.iteration == 1
 
-    assert control.begin_wait("tool_pending") is True
-    assert control.resume() is False
+    assert control.begin_wait("tool_pending") is False
     assert control.budget_exhausted is True
     assert control.lifecycle.phase == "budget_exhausted"
 
