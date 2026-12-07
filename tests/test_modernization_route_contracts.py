@@ -216,3 +216,30 @@ def test_agent_marks_keyboard_interrupt_as_aborted():
         agent.run("cancel this turn")
 
     assert agent._last_turn_lifecycle.phase == "aborted"
+
+
+
+def test_agent_records_runtime_budget_exhaustion_as_terminal_phase():
+    from types import SimpleNamespace
+
+    from lab_v4_dev.core.agent import Agent
+
+    agent = object.__new__(Agent)
+    agent.loop = object()
+    agent.state = SimpleNamespace(mode="normal")
+    agent.conv_manager = SimpleNamespace(
+        process=lambda _text: {
+            "status": "budget_exhausted",
+            "text": "budget exhausted",
+            "executed": False,
+        }
+    )
+    agent.dialogue_memory = None
+    agent.memory = None
+    agent.context = None
+    agent.session = None
+
+    result = agent.run("bounded request")
+
+    assert result["status"] == "budget_exhausted"
+    assert agent._last_turn_lifecycle.phase == "budget_exhausted"
