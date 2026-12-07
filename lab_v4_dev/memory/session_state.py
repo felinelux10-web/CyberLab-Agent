@@ -106,6 +106,10 @@ def _recover_truncated_session_index(entries: list) -> list:
     global _SESSION_INDEX_RECOVERY_ATTEMPTED
     if _SESSION_INDEX_RECOVERY_ATTEMPTED or len(entries) < 100:
         return entries
+    try:
+        detail_filenames = os.listdir(_details_dir())
+    except OSError:
+        return entries
     _SESSION_INDEX_RECOVERY_ATTEMPTED = True
 
     known = {
@@ -121,7 +125,7 @@ def _recover_truncated_session_index(entries: list) -> list:
         "relevant_files", "decisions", "open_questions", "project_root", "last_updated",
     )
     try:
-        for filename in os.listdir(_details_dir()):
+        for filename in detail_filenames:
             if not filename.endswith(".json"):
                 continue
             try:
