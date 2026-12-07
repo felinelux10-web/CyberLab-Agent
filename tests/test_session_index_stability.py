@@ -311,3 +311,54 @@ def test_legacy_mixed_work_dialogue_checkpoint_is_split_without_overwriting_work
     assert work_record["session_type"] == "work"
     assert work_record["context_state"]["current_file"] == "run.py"
     assert captured[0]["session_id"] == saved["session_id"]
+
+
+
+def test_session_index_retains_more_than_one_hundred_sessions(tmp_path, monkeypatch):
+    archive_path = tmp_path / "session_archive.json"
+    original = [
+        {"session_id": f"session-{number}", "title": f"جلسة {number}", "updated_at": f"2026-11-{number:03d}"}
+        for number in range(1, 101)
+    ]
+    archive_path.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.intelligence.atomic_write_json",
+        lambda path, value: archive_path.write_text(
+            json.dumps(value, ensure_ascii=False), encoding="utf-8"
+        ),
+    )
+
+    session_state._append_recent_archive({
+        "session_id": "session-101",
+        "title": "جلسة 101",
+        "session_type": "dialogue",
+        "updated_at": "2026-12-01",
+    })
+
+    index = session_state.get_session_index()
+    assert len(index) == 101
+    assert index[0]["session_id"] == "session-1"
+    assert index[-1]["session_id"] == "session-101"
+
+
+def test_latest_three_saved_sessions_are_a_limited_collection_request():
+    selected = session_state.session_selector("اكتب ملخص لآخر 3 جلسات محفوظة")
+    assert selected == {
+        "kind": "list",
+        "report_mode": "summaries",
+        "limit": 3,
+    }
+
+
+def test_natural_saved_session_count_question_routes_locally():
+    selected = session_state.session_selector("هل يوجد جلسات محفوظة كم عددهم")
+    assert selected == {"kind": "count", "report_mode": "compact"}
+
+
+def test_search_inside_saved_sessions_routes_to_topic_search():
+    selected = session_state.session_selector(
+        "ابحث داخل الجلسات المحفوظة عن موضوع الفن التشكيلي"
+    )
+    assert selected["kind"] == "search"
+    assert selected["query"] == "الفن التشكيلي"
