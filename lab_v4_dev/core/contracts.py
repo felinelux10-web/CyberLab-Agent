@@ -259,18 +259,20 @@ TURN_PHASES = frozenset({
     "completed",
     "aborted",
     "error",
+    "budget_exhausted",
 })
 
 _TURN_TRANSITIONS = {
-    "accepted": frozenset({"running", "aborted", "error"}),
+    "accepted": frozenset({"running", "aborted", "error", "budget_exhausted"}),
     "running": frozenset({
-        "waiting_for_model", "tool_pending", "completed", "aborted", "error",
+        "waiting_for_model", "tool_pending", "completed", "aborted", "error", "budget_exhausted",
     }),
-    "waiting_for_model": frozenset({"running", "completed", "aborted", "error"}),
-    "tool_pending": frozenset({"running", "completed", "aborted", "error"}),
+    "waiting_for_model": frozenset({"running", "completed", "aborted", "error", "budget_exhausted"}),
+    "tool_pending": frozenset({"running", "completed", "aborted", "error", "budget_exhausted"}),
     "completed": frozenset(),
     "aborted": frozenset(),
     "error": frozenset(),
+    "budget_exhausted": frozenset(),
 }
 
 
