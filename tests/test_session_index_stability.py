@@ -458,3 +458,35 @@ def test_legacy_index_retries_recovery_when_detail_files_appear_after_initial_sc
     assert len(recovered_index) == 101
     assert recovered_index[0]["session_id"] == "late-evicted-session"
     assert recovered_index[1]["session_id"] == "session-1"
+
+
+
+def test_exact_session_detail_overrides_stale_current_checkpoint(monkeypatch):
+    session_id = "same-id-detail-authority"
+    stale_current = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "نسخة قديمة من الذاكرة المؤقتة",
+    }
+    current_detail = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "التفاصيل المحفوظة الأحدث",
+        "dialogue_state": {"session_id": session_id, "transcript_archive": []},
+    }
+    monkeypatch.setattr(session_state, "load_session", lambda: stale_current)
+    monkeypatch.setattr(
+        session_state,
+        "_load_session_detail",
+        lambda requested_id: current_detail if requested_id == session_id else {},
+    )
+    monkeypatch.setattr(
+        session_state,
+        "_attach_sqlite_dialogue_transcript",
+        lambda record, _session_id: record,
+    )
+
+    resolved = session_state.get_session_by_id(session_id)
+
+    assert resolved["title"] == "التفاصيل المحفوظة الأحدث"
+    assert resolved["dialogue_state"]["session_id"] == session_id

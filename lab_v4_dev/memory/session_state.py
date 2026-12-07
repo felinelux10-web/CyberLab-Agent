@@ -557,18 +557,22 @@ def get_session_by_id(session_id: str) -> dict:
     wanted = str(session_id or "").strip()
     if not wanted:
         return {}
-    current = load_session()
-    if isinstance(current, dict) and str(current.get("session_id") or "").strip() == wanted:
-        return _attach_sqlite_dialogue_transcript(current, wanted)
-
-    # A detail file is named by session ID, but legacy/corrupt files can contain
-    # a different embedded ID. The filename alone is not proof of identity.
+    # The per-session detail record is authoritative for saved-session state.
+    # The singleton project_knowledge cache may lag behind dialogue checkpoints,
+    # which update the detail file and index without replacing that cache.
+    # Verify the embedded ID; the filename alone is not proof of identity.
     detail = _load_session_detail(wanted)
     if (
         isinstance(detail, dict)
         and str(detail.get("session_id") or "").strip() == wanted
     ):
         return _attach_sqlite_dialogue_transcript(detail, wanted)
+
+    # The current checkpoint is a fallback for legacy records whose detail file
+    # is missing or unreadable. It must not shadow a newer per-session record.
+    current = load_session()
+    if isinstance(current, dict) and str(current.get("session_id") or "").strip() == wanted:
+        return _attach_sqlite_dialogue_transcript(current, wanted)
 
     # Fall back only to the matching compact index entry, never to a mismatched
     # detail record or the current session.
