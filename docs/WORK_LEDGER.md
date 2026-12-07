@@ -6,7 +6,7 @@ Last updated: 2026-12-07
 
 - Repository: `felinelux10-web/CyberLab-Agent`
 - Target branch: `work/FRIENDLY-DIALOGUE-REPAIR-01`
-- Current verified base before this ledger entry: `8a545df571074ed75168f2b6f6b0a06c36e4c784`
+- Current verified base before this ledger entry: `a949e3e3d911cfe3f5b576a474eb5f54176db52a`
 - Work was applied to the existing remote repair branch only.
 - No `main`/ `master` branch was modified.
 - No changes were applied to the user's local Termux working copy in this phase.
@@ -75,6 +75,24 @@ Commit: `8a545df571074ed75168f2b6f6b0a06c36e4c784`
 - The cached details-directory signature still prevents repeated scans while the directory is unchanged.
 - Regression coverage creates an index with two sessions, performs an initial scan while the details directory is empty, then creates a third orphan detail file and verifies it appears on the next lookup.
 
+### 8. Explicit provider fallback policy
+
+Commit: `a949e3e3d911cfe3f5b576a474eb5f54176db52a`
+
+- The gateway now tries only the task-selected provider and the explicitly configured fallback.
+- It no longer silently appends every other online provider to the retry chain.
+- If the selected provider and explicit fallback are unavailable or fail, the gateway returns the actual failure instead of rotating to an unconfigured online provider.
+- The dummy provider remains usable only when explicitly selected/configured as the fallback.
+- Regression coverage verifies that a failed Groq request does not silently call OpenRouter when OpenRouter was not configured as the fallback.
+
+### 9. Recovery scan cost
+
+Commit: `1c1ac3072040a7b7c6628b7279c5c0099d9366ef`
+
+- A changed details-directory signature still triggers reconciliation.
+- The recovery pass now parses only JSON filenames not represented in the compact index.
+- Atomic replacement of a known session detail file no longer causes every known detail JSON file to be re-read.
+
 ## Verified CI evidence
 
 The current full-suite workflow is required, not advisory.
@@ -93,6 +111,13 @@ At commit `8a545df`:
 - Full-suite runtime: 54.18 seconds.
 - Workflow conclusion: success.
 
+At commit `a949e3e`:
+
+- Dialogue/memory/knowledge regression job: **639 passed**.
+- Full project suite: **1254 passed**.
+- Full-suite runtime: 74.14 seconds.
+- Workflow conclusion: success.
+
 Earlier accepted checkpoints also passed their full suite:
 - `12db6bb`: 630 regression / 1245 full.
 - `c145a17`: 631 regression / 1246 full.
@@ -109,7 +134,7 @@ Intermediate failed attempts were retained in branch history and corrected by la
 1. Run the real saved-session 72 restore/report on the user's local database after syncing this branch. The synthetic 9-versus-13 regression proves the archive merge rule, but cannot prove the contents of the user's local database.
 2. Run the real session-75 conversation sequence locally and verify the final route, selected target, and prompt history—not only parser output.
 3. Audit SQLite-only orphan recovery when a dialogue checkpoint fails before its JSON detail file is written; JSON detail/index reconciliation is now covered, but the independent SQLite-only case remains open.
-4. Audit provider gating and local-first behavior for social, factual, saved-session, and tool routes.
+4. Review task-based primary-provider selection in `model_router.py`. Implicit fallback rotation is fixed; task-based initial provider selection remains unchanged and should be checked against the final provider policy.
 5. Re-run the Android/Termux startup and the full local test suite after the remote branch is synced.
 6. Keep architectural refactoring of the large `ConversationManager.process` out of scope until these behavioral contracts are verified; do not split modules merely to reduce file length.
 
