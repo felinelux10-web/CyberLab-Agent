@@ -2218,7 +2218,14 @@ def _is_dialogue_control_text(value: object) -> bool:
 
 def _is_dialogue_control_exchange(exchange: dict) -> bool:
     """A saved exchange can remain in transcripts but must not pollute summaries."""
-    return _is_dialogue_control_text(exchange.get("user"))
+    content = (
+        exchange.get("user")
+        or exchange.get("assistant")
+        or exchange.get("content")
+        or exchange.get("text")
+        or exchange.get("message")
+    )
+    return _is_dialogue_control_text(content)
 
 
 def _is_generated_dialogue_label(value: object) -> bool:
