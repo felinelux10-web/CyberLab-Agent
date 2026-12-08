@@ -7158,7 +7158,7 @@ class ConversationManager:
                         if functions:
                             memory_lines.append("  الدوال: " + "، ".join(map(str, functions[:10])))
                     memory_status = "success"
-                    memory_text = "\\n".join(memory_lines)
+                    memory_text = "\n".join(memory_lines)
                 else:
                     memory_status = "needs_clarification"
                     memory_text = (
