@@ -95,6 +95,16 @@ def test_other_project_memory_does_not_claim_current_project_scope():
     assert parsed["semantic_pattern"] == "DEVICE_MEMORY_KNOWLEDGE"
 
 
+def test_neutral_opinion_about_this_project_is_project_scoped():
+    parsed = parse(
+        "بما أنك أنت نظام ذكي كيف ترى هذا المشروع يعني رأيك الخاص بكل حيادية"
+    )
+
+    assert parsed["intent"] == Intent.PERSONAL_CHAT
+    assert parsed["conversation_domain"] == "project"
+    assert parsed["semantic_pattern"] == "PROJECT_OPINION_QUERY"
+
+
 def test_memory_questions_have_a_dedicated_retrieval_class():
     assert QuestionClassifier.classify("اشرح ذاكرة المشروع") == "memory"
     assert QuestionClassifier.classify("كيف نسترجع الذاكرة المحفوظة؟") == "memory"
@@ -118,6 +128,54 @@ def test_memory_retrieval_returns_source_paths_and_real_symbols():
         if item["path"] == "lab_v4_dev/conversation/dialogue_memory.py"
     )
     assert "restore_snapshot" in dialogue["functions"]
+
+
+def test_project_opinion_retrieval_is_grounded_in_current_source_inventory():
+    result = KnowledgeRetriever(_memory_model()).retrieve(
+        "كيف ترى هذا المشروع",
+        authorized_current_project=True,
+        evidence_scope="project_state",
+    )
+
+    assert result["type"] == "opinion"
+    assert result["evidence_count"] >= 3
+    paths = {item["path"] for item in result["components"]}
+    assert "lab_v4_dev/conversation/conversation_manager.py" in paths
+    assert "lab_v4_dev/memory/session_state.py" in paths
+
+
+def test_project_opinion_answer_uses_local_evidence_without_provider(monkeypatch):
+    evidence = {
+        "type": "opinion",
+        "components": [
+            {"path": "lab_v4_dev/conversation/conversation_manager.py"},
+            {"path": "lab_v4_dev/core/orchestrator.py"},
+            {"path": "lab_v4_dev/memory/conversation_archive.py"},
+        ],
+        "evidence_count": 3,
+        "provenance": {"source": "project knowledge model"},
+    }
+    monkeypatch.setattr(manager_module, "retrieve_for_question", lambda *_a, **_k: evidence)
+    monkeypatch.setattr(
+        manager_module,
+        "gateway_ask",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("project opinion must not require an external provider")
+        ),
+    )
+    orchestrator = LocalOnlyOrchestrator()
+    manager = ConversationManager(orchestrator, DialogueMemory(orchestrator.context))
+
+    result = manager.process(
+        "بما أنك أنت نظام ذكي كيف ترى هذا المشروع يعني رأيك الخاص بكل حيادية"
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_project_opinion_evidence"
+    assert result["provider_used"] is False
+    assert "نقاط القوة" in result["text"]
+    assert "نقاط الضعف" in result["text"]
+    assert orchestrator.calls == []
 
 
 def test_project_memory_answer_uses_local_evidence_without_provider(monkeypatch):
