@@ -136,6 +136,17 @@ Checkpoint: `510d8ce5283b40c73922b60f4409a42aa8f2ca92`.
 
 The remote changes have not been synced into the user's local Termux copy.
 
+### 13. Phase E — request scope propagation
+
+**Status: COMPLETED on the remote repair branch.**
+
+Checkpoint: `436a29a3542440c75d97bb19ef8e24fe2a845b00`.
+
+- `Agent` now creates one request scope before dialogue processing and passes it through `ConversationManager`, `Orchestrator`, `route_request`, and `HandlerContext`.
+- The final route and evidence scope are applied at the dispatch boundary before a handler receives the context.
+- Legacy `process(text)` test doubles remain supported; no routing decision or response format was changed.
+- Regression coverage passed: 41 context/ownership tests and 42 focused acceptance tests.
+
 
 ## Verified CI evidence
 
