@@ -7208,7 +7208,7 @@ class ConversationManager:
                     return {
                         "status": "success",
                         "intent": intent,
-                        "text": "\\n".join(opinion_lines),
+                        "text": "\n".join(opinion_lines),
                         "mode": mode,
                         "source": "local_project_opinion_evidence",
                         "provider_used": False,
