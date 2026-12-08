@@ -32,7 +32,7 @@ def handle_clean_device(orchestrator, intent, *, target=None, raw=None):
             f"  {detail['type']}: حذف {detail['removed']} عنصر — {detail['size_kb']} KB"
         )
     return {
-        "status": result.get("status", "failed"),
+        "status": result.get("status", "success"),
         "intent": intent,
         "text": chr(10).join(lines),
         "scope": "termux_user_storage",
