@@ -293,8 +293,19 @@ def _is_explicit_action_request(
         "اريد", "ارغب", "احتاج", "يرجى", "رجاء", "فضلا", "قم",
         "please", "i", "want", "need",
     }
-    if tokens[0] in request_openers and any(is_action(token) for token in tokens[1:4]):
-        return True
+    # Users commonly prepend a temporal/context word: "الآن أريد تنظيف...".
+    # Accept the request opener within the first three tokens, but never after
+    # a negator; the action must follow the opener in the same short clause.
+    for opener_index, token in enumerate(tokens[:3]):
+        if token not in request_openers:
+            continue
+        if any(previous in negators for previous in tokens[:opener_index]):
+            continue
+        if any(
+            is_action(action_token)
+            for action_token in tokens[opener_index + 1:opener_index + 5]
+        ):
+            return True
 
     return False
 
