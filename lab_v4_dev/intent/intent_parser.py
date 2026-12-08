@@ -970,6 +970,18 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
             "conversation_confidence": 0.94 if project_memory_question else 0.90,
         }
     if memory_request == "unsupported":
+        # An explicit cleanup verb plus a device target is an action request,
+        # not a request to inspect RAM usage. Resolve it before the read-only
+        # device-memory capability guard can reject it.
+        cleanup_intent = _resolve_cleanup_intent(user_input, Intent.CLEAN_DEVICE)
+        if cleanup_intent == Intent.CLEAN_DEVICE:
+            return {
+                "intent": Intent.CLEAN_DEVICE, "target": "",
+                "context": "device_resource", "confidence": 0.97,
+                "raw": user_input, "entity_type": "DEVICE",
+                "source": "explicit_device_cleanup",
+                "semantic_pattern": "EXPLICIT_DEVICE_CLEANUP",
+            }
         return {
             "intent": Intent.UNSUPPORTED, "target": "",
             "context": detect_context(user_input), "confidence": 0.95,
