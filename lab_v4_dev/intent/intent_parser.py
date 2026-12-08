@@ -928,7 +928,7 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
 
     # Semantic guards must run before broad NLU/family/cache fallbacks.
     cleanup_tokens = re.findall(
-        r"[\\w]+", normalize(str(user_input or "")).casefold(), flags=re.UNICODE
+        r"[\w]+", normalize(str(user_input or "")).casefold(), flags=re.UNICODE
     )
     if (
         cleanup_tokens
