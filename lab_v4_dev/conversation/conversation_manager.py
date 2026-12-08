@@ -7097,7 +7097,7 @@ class ConversationManager:
                             is_agent_architecture_query
                             or knowledge_type in {
                                 "component", "relationship", "execution", "file",
-                                "architecture",
+                                "architecture", "memory",
                             }
                         )
                     )
