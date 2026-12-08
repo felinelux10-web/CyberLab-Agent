@@ -88,6 +88,12 @@ def test_explicit_device_cleanup_wins_over_ram_status_guard():
     assert parsed["semantic_pattern"] == "EXPLICIT_DEVICE_CLEANUP"
 
 
+def test_negated_device_cleanup_does_not_authorize_execution():
+    parsed = parse("لا أريد تنظيف ذاكرة الهاتف")
+
+    assert parsed["intent"] != Intent.CLEAN_DEVICE
+
+
 def test_other_project_memory_does_not_claim_current_project_scope():
     parsed = parse("اشرح ذاكرة مشروع آخر")
 
