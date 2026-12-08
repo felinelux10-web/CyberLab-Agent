@@ -494,35 +494,71 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
 
 
 def _saved_dialogue_search_content(item: dict) -> list[str]:
-    """Read searchable topic evidence from the exact saved dialogue detail record."""
+    """Read searchable topic evidence from all exact-session dialogue stores."""
     session_id = str(item.get("session_id") or "").strip()
     if not session_id:
         return []
-    detail = _load_session_detail(session_id)
+
+    detail = dict(item) if isinstance(item.get("dialogue_state"), dict) else {}
+    if str(detail.get("session_id") or "").strip() != session_id:
+        detail = {}
+    if not detail:
+        detail = _load_session_detail(session_id)
     if (
         not isinstance(detail, dict)
         or str(detail.get("session_id") or "").strip() != session_id
     ):
-        detail = {}
+        detail = dict(item)
+    detail = _attach_sqlite_dialogue_transcript(detail, session_id)
+
     dialogue = detail.get("dialogue_state")
     if not isinstance(dialogue, dict):
         dialogue = {}
     dialogue_id = str(dialogue.get("session_id") or "").strip()
     if dialogue_id and dialogue_id != session_id:
         dialogue = {}
+
     parts = [
         str(dialogue.get("last_topic") or ""),
         str(detail.get("title") or ""),
+        str(detail.get("topic") or ""),
         str(detail.get("active_goal") or ""),
+        str(detail.get("summary") or ""),
+        str(detail.get("current_state") or ""),
     ]
-    exchanges = dialogue.get("transcript_archive")
-    if not isinstance(exchanges, list) or not exchanges:
-        exchanges = dialogue.get("exchange_archive") or []
-    for exchange in [*(exchanges or []), *_load_sqlite_dialogue_exchanges(session_id)]:
+
+    archive_keys = (
+        "transcript_archive",
+        "exchange_archive",
+        "failed_transcript_archive",
+        "failed_exchange_archive",
+        "history",
+        "turns",
+    )
+    archives = []
+    for source in (dialogue, detail):
+        if not isinstance(source, dict):
+            continue
+        for key in archive_keys:
+            archive = source.get(key)
+            if isinstance(archive, list):
+                archives.extend(archive)
+
+    # SQLite exchanges are included even when a legacy JSON transcript is
+    # non-empty but incomplete. The identity check prevents cross-session bleed.
+    archives.extend(_load_sqlite_dialogue_exchanges(session_id))
+    seen = set()
+    for exchange in archives:
+        if isinstance(exchange, str):
+            value = exchange.strip()
+            if value and value not in seen:
+                parts.append(value)
+                seen.add(value)
+            continue
         if not isinstance(exchange, dict):
             continue
-        exchange_id = str(exchange.get("session_id") or "").strip()
-        if exchange_id and exchange_id != session_id:
+        exchange_session = str(exchange.get("session_id") or "").strip()
+        if exchange_session and exchange_session != session_id:
             continue
         if exchange.get("state_boundary_only") or exchange.get("recall_only"):
             continue
@@ -530,24 +566,28 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
             continue
         exchange_parts = []
         for field in (
-            "target", "user", "assistant", "semantic_summary", "summary",
-            "gist", "key_points", "main_points", "topics_discussed",
+            "target", "topic", "subject", "user", "assistant", "content", "text",
+            "message", "semantic_summary", "summary", "gist", "key_points",
+            "main_points", "topics_discussed",
         ):
             value = exchange.get(field)
-            if field == "target" and _is_generated_dialogue_label(value):
+            if field in {"target", "topic", "subject"} and _is_generated_dialogue_label(value):
                 continue
             if isinstance(value, (list, tuple, set)):
                 exchange_parts.extend(str(entry) for entry in value if entry)
             elif value:
                 exchange_parts.append(str(value))
         if exchange_parts:
-            parts.append(" ".join(exchange_parts))
+            joined = " ".join(exchange_parts)
+            if joined not in seen:
+                parts.append(joined)
+                seen.add(joined)
+
     return [
         part.strip()
         for part in parts
         if str(part or "").strip()
     ]
-
 
 def search_sessions(query: str = "", *, status: str | None = None,
                     project: str | None = None, limit: int = 10) -> list:
