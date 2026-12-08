@@ -356,6 +356,16 @@ def _device_memory_request_kind(text: str) -> str | None:
     if not token_set.intersection(memory_terms):
         return None
 
+    project_memory_reference = any(
+        marker in normalized
+        for marker in (
+            "المشروع", "مشروعنا", "مشروعك", "مشروع cyberlab",
+            "cyberlab", "الوكيل", "النظام الداخلي",
+        )
+    )
+    if project_memory_reference:
+        return "knowledge"
+
     # Explicit educational framing stays on the general explanation path.
     explanation_terms = {
         "اشرح", "شرح", "وضح", "توضيح", "فسر", "تفسير", "معنى", "معني",
