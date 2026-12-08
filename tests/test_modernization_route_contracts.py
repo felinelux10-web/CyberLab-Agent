@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from lab_v4_dev.core.contracts import PreparedExecutionRequest, RouteDecision
+from lab_v4_dev.core.contracts import PreparedExecutionRequest, RouteDecision, ToolContract
 from lab_v4_dev.core.orchestrator import Orchestrator
 from lab_v4_dev.intent.intents import Intent
 from lab_v4_dev.loop.event_loop import EventLoop
@@ -97,6 +97,32 @@ def test_event_loop_accepts_only_prepared_execution_requests():
 
     with pytest.raises(TypeError, match="PreparedExecutionRequest"):
         loop.submit_prepared("run status")
+
+
+def test_tool_contract_is_immutable_and_explicit_about_scope():
+    contract = ToolContract(
+        name="read_file",
+        input_schema={"path": {"type": "string"}},
+        allowed_scopes=frozenset({"project_state"}),
+    )
+
+    assert contract.allows_scope("project_state") is True
+    assert contract.allows_scope("saved_session") is False
+    with pytest.raises(TypeError):
+        contract.input_schema["path"] = {"type": "integer"}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"name": ""},
+        {"name": "read_file", "risk_level": "unknown"},
+        {"name": "read_file", "allowed_scopes": {"project_files"}},
+    ],
+)
+def test_tool_contract_rejects_invalid_security_metadata(kwargs):
+    with pytest.raises((TypeError, ValueError)):
+        ToolContract(**kwargs)
 
 
 def test_turn_lifecycle_allows_bounded_model_tool_cycles():

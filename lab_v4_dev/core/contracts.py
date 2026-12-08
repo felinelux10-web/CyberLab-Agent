@@ -138,6 +138,41 @@ class RequestContext:
             raise ValueError("permission_profile must be non-empty")
 
 
+TOOL_RISK_LEVELS = frozenset({
+    "read_only",
+    "safe_write",
+    "unreliable",
+    "dangerous",
+})
+
+
+@dataclass(frozen=True)
+class ToolContract:
+    """Declarative boundary for one tool before policy or execution."""
+
+    name: str
+    input_schema: Mapping[str, Any] = field(default_factory=dict)
+    risk_level: str = "read_only"
+    allowed_scopes: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("tool name must be a non-empty string")
+        if not isinstance(self.input_schema, MappingABC):
+            raise TypeError("tool input_schema must be a mapping")
+        if self.risk_level not in TOOL_RISK_LEVELS:
+            raise ValueError(f"invalid tool risk_level: {self.risk_level}")
+        scopes = frozenset(self.allowed_scopes or ())
+        if any(scope not in EVIDENCE_SCOPES for scope in scopes):
+            raise ValueError("tool allowed_scopes contains an invalid evidence scope")
+        object.__setattr__(self, "input_schema", FrozenDict(self.input_schema))
+        object.__setattr__(self, "allowed_scopes", scopes)
+
+    def allows_scope(self, evidence_scope: str) -> bool:
+        """Return whether this tool explicitly accepts the requested scope."""
+        return evidence_scope in self.allowed_scopes
+
+
 @dataclass
 class Context:
     """Operational context boundary."""
