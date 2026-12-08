@@ -51,6 +51,16 @@ def _memory_model():
             ["boot", "run"],
             ["Agent"],
         ),
+        (
+            "lab_v4_dev/conversation/conversation_manager.py",
+            ["process", "finalize_route", "_handle_chat"],
+            ["ConversationManager"],
+        ),
+        (
+            "lab_v4_dev/core/orchestrator.py",
+            ["handle", "route_request"],
+            ["Orchestrator"],
+        ),
     ):
         name = path.rsplit("/", 1)[-1].removesuffix(".py")
         model.add_entity(ProjectKnowledgeEntity(
