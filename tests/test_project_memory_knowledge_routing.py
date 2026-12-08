@@ -116,6 +116,11 @@ def test_saved_dialogue_search_reads_partial_legacy_and_sqlite_archives(monkeypa
                     "role": "user",
                     "content": "كان إطار العمل الخشبي جزءاً من المثال.",
                 },
+                {
+                    "session_id": session_id,
+                    "role": "system",
+                    "content": "system-only instruction must not be searchable",
+                },
             ],
         },
     }
@@ -141,6 +146,7 @@ def test_saved_dialogue_search_reads_partial_legacy_and_sqlite_archives(monkeypa
     assert "النقش البارز" in evidence
     assert "الخامة والطبقات" in evidence
     assert "إطار العمل الخشبي" in evidence
+    assert "system-only instruction" not in evidence
 
 
 def test_named_topic_recall_selects_saved_dialogue_search():
