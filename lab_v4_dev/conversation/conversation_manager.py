@@ -260,7 +260,11 @@ class ConversationManager:
         if route_override is not None:
             if route_override not in {"L-SOCIAL", "L-LIVE", "L-SESSION", "L-FACT", "L-EXEC", "P-TOOL", "CLARIFY", "DENY"}:
                 raise ValueError(f"invalid route override: {route_override}")
-            route = route_override
+            # An explicit saved-session selector owns the route. Context
+            # recovery may request L-LIVE for an unnamed interrupted branch,
+            # but it must not steal a saved-session search/number/list request.
+            if route != "L-SESSION" or route_override == "CLARIFY":
+                route = route_override
 
         live_state = getattr(self.dialogue_memory, "state", None) if self.dialogue_memory else None
         live_session_id = str(getattr(live_state, "session_id", "") or "")
