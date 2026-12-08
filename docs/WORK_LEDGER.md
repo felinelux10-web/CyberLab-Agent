@@ -155,6 +155,16 @@ Checkpoint: `436a29a3542440c75d97bb19ef8e24fe2a845b00`.
 - No independent local `tool_call`, tool adapter, or tool registry exists in the current runtime; adding a synthetic registry would duplicate `HANDLER_REGISTRY` and change ownership without a real consumer.
 - Existing route, provider-fallback, and legacy-parity coverage passed: 89 tests.
 
+### 15. Caller-graph compatibility checkpoint
+
+**Status: COMPLETED on the remote repair branch.**
+
+Checkpoint: `f42cab618ce26f3c931705cbf2787ba8d32d014c`.
+
+- Kept the request-scope handoff compatible with legacy `ConversationManager.process(text)` doubles while preserving the repository's static caller graph.
+- The focused caller-graph test passed after the correction.
+- Full project suite passed: **1297 tests** with `PYTHONPATH="$PWD" python3 -m pytest -q --ignore=tests/smoke_test.py`.
+
 
 ## Verified CI evidence
 
