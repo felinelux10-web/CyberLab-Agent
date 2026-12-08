@@ -558,6 +558,9 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         exchange_session = str(exchange.get("session_id") or "").strip()
         if exchange_session and exchange_session != session_id:
             continue
+        role = str(exchange.get("role") or exchange.get("speaker") or "").casefold()
+        if role in {"system", "developer", "tool"}:
+            continue
         if exchange.get("state_boundary_only") or exchange.get("recall_only"):
             continue
         if _is_dialogue_control_exchange(exchange):
