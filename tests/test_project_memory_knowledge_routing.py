@@ -13,7 +13,12 @@ from lab_v4_dev.intent.intent_parser import parse
 from lab_v4_dev.intent.intents import Intent
 from lab_v4_dev.core.orchestrator_handlers.maintenance import handle_clean_device
 import lab_v4_dev.core.cleaner as cleaner_module
-from lab_v4_dev.memory.session_state import session_route_contract, session_selector
+from lab_v4_dev.memory.session_state import (
+    search_sessions,
+    session_route_contract,
+    session_selector,
+)
+import lab_v4_dev.memory.session_state as session_state_module
 
 
 class LocalOnlyOrchestrator:
@@ -75,6 +80,67 @@ def _memory_model():
             metadata={"functions": functions, "classes": classes, "imports": [], "calls": []},
         ))
     return model
+
+
+def test_saved_dialogue_search_reads_partial_legacy_and_sqlite_archives(monkeypatch):
+    session_id = "saved-art-session"
+    compact_index = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة فنية",
+    }
+    detail = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": session_id,
+            "last_topic": "الفن التشكيلي",
+            "transcript_archive": [
+                {
+                    "session_id": session_id,
+                    "user": "كيف نختار الألوان؟",
+                    "assistant": "بحسب التكوين والهدف التعبيري.",
+                },
+            ],
+            "exchange_archive": [
+                {
+                    "session_id": session_id,
+                    "user": "ناقشنا الفن التشكيلي والنقش البارز وتقنيات تشكيل السطح.",
+                    "assistant": "توقفنا عند العلاقة بين الخامة والطبقات.",
+                },
+            ],
+            "history": [
+                {
+                    "session_id": session_id,
+                    "role": "user",
+                    "content": "كان إطار العمل الخشبي جزءاً من المثال.",
+                },
+            ],
+        },
+    }
+    monkeypatch.setattr(session_state_module, "get_session_index", lambda: [compact_index])
+    monkeypatch.setattr(session_state_module, "_load_session_detail", lambda _sid: detail)
+    monkeypatch.setattr(
+        session_state_module,
+        "_load_sqlite_dialogue_exchanges",
+        lambda _sid: [
+            {
+                "session_id": session_id,
+                "user": "النقش البارز يحتاج إلى بناء طبقات متدرجة.",
+                "assistant": "يمكن تحليل ذلك عبر مراحل التشكيل.",
+            },
+        ],
+    )
+
+    results = search_sessions("الفن التشكيلي والنقش البارز", limit=5)
+
+    assert results
+    assert results[0]["session_id"] == session_id
+    evidence = " ".join(results[0]["_dialogue_content"])
+    assert "النقش البارز" in evidence
+    assert "الخامة والطبقات" in evidence
+    assert "إطار العمل الخشبي" in evidence
 
 
 def test_named_topic_recall_selects_saved_dialogue_search():
