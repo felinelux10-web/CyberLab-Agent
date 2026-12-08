@@ -16,7 +16,13 @@ def handle_clean_device(orchestrator, intent, *, target=None, raw=None):
     from lab_v4_dev.core.cleaner import run_full_clean
 
     result = run_full_clean()
-    lines = ["=== تنظيف الهاتف ==="]
+    lines = ["=== تنظيف مساحة Termux المتاحة ==="]
+    lines.append(
+        "النطاق: ملفات Python المؤقتة ومجلدات cache/temp وسجلات المشروع التي يمكن لبيئة Termux الوصول إليها."
+    )
+    lines.append(
+        "هذا الإجراء لا يحرر RAM ولا يمسح ذاكرة التطبيقات الأخرى في Android."
+    )
     lines.append(f"📦 المساحة قبل : {result['before_mb']} MB")
     lines.append(f"📦 المساحة بعد : {result['after_mb']} MB")
     lines.append(f"🗑️ تم تحرير   : {result['freed_mb']} MB ({result['freed_kb']} KB)")
@@ -25,7 +31,14 @@ def handle_clean_device(orchestrator, intent, *, target=None, raw=None):
         lines.append(
             f"  {detail['type']}: حذف {detail['removed']} عنصر — {detail['size_kb']} KB"
         )
-    return {"status": "success", "intent": intent, "text": chr(10).join(lines)}
+    return {
+        "status": result.get("status", "failed"),
+        "intent": intent,
+        "text": chr(10).join(lines),
+        "scope": "termux_user_storage",
+        "details": result.get("details", []),
+        "freed_kb": result.get("freed_kb", 0),
+    }
 
 
 def handle_delete_file(orchestrator, intent, *, target=None, raw=None):
