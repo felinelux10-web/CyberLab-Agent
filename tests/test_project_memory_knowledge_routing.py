@@ -1,0 +1,153 @@
+from types import SimpleNamespace
+
+import lab_v4_dev.conversation.conversation_manager as manager_module
+from lab_v4_dev.awareness.knowledge_retriever import KnowledgeRetriever, QuestionClassifier
+from lab_v4_dev.awareness.project_knowledge import (
+    ProjectKnowledgeEntity,
+    ProjectKnowledgeModel,
+)
+from lab_v4_dev.context.context_store import ContextStore
+from lab_v4_dev.conversation.conversation_manager import ConversationManager
+from lab_v4_dev.conversation.dialogue_memory import DialogueMemory
+from lab_v4_dev.intent.intent_parser import parse
+from lab_v4_dev.intent.intents import Intent
+
+
+class LocalOnlyOrchestrator:
+    def __init__(self):
+        self.context = ContextStore()
+        self.calls = []
+
+    def handle(self, text, parsed=None, **kwargs):
+        self.calls.append((text, parsed, kwargs))
+        raise AssertionError("project-memory knowledge must not enter operational execution")
+
+
+def _memory_model():
+    model = ProjectKnowledgeModel(repository_path="/tmp/project")
+    for path, functions, classes in (
+        (
+            "lab_v4_dev/conversation/dialogue_memory.py",
+            ["restore_snapshot", "update", "active_context_entity", "snapshot"],
+            ["DialogueMemory"],
+        ),
+        (
+            "lab_v4_dev/memory/session_state.py",
+            ["get_session_index", "get_session_by_id", "save_dialogue_checkpoint"],
+            [],
+        ),
+        (
+            "lab_v4_dev/memory/conversation_archive.py",
+            ["append_exchange", "search_messages", "load_exchanges"],
+            ["ConversationArchive"],
+        ),
+        (
+            "lab_v4_dev/memory/evidence_retriever.py",
+            ["retrieve", "_retrieve_live"],
+            ["EvidenceRetriever"],
+        ),
+        (
+            "lab_v4_dev/core/agent.py",
+            ["boot", "run"],
+            ["Agent"],
+        ),
+    ):
+        name = path.rsplit("/", 1)[-1].removesuffix(".py")
+        model.add_entity(ProjectKnowledgeEntity(
+            id=path,
+            name=name,
+            type="file",
+            path=path,
+            layer=path.split("/")[1],
+            metadata={"functions": functions, "classes": classes, "imports": [], "calls": []},
+        ))
+    return model
+
+
+def test_project_memory_question_keeps_current_project_scope():
+    parsed = parse("اشرح ذاكرة المشروع")
+
+    assert parsed["intent"] == Intent.PERSONAL_CHAT
+    assert parsed["conversation_domain"] == "project"
+    assert parsed["context"] == "project_level"
+    assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
+
+
+def test_project_memory_correction_is_not_reinterpreted_as_device_ram():
+    parsed = parse("لا أقصد RAM، أقصد ذاكرات المشروع")
+
+    assert parsed["intent"] == Intent.PERSONAL_CHAT
+    assert parsed["conversation_domain"] == "project"
+    assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
+
+
+def test_other_project_memory_does_not_claim_current_project_scope():
+    parsed = parse("اشرح ذاكرة مشروع آخر")
+
+    assert parsed["conversation_domain"] == "general"
+    assert parsed["semantic_pattern"] == "DEVICE_MEMORY_KNOWLEDGE"
+
+
+def test_memory_questions_have_a_dedicated_retrieval_class():
+    assert QuestionClassifier.classify("اشرح ذاكرة المشروع") == "memory"
+    assert QuestionClassifier.classify("كيف نسترجع الذاكرة المحفوظة؟") == "memory"
+
+
+def test_memory_retrieval_returns_source_paths_and_real_symbols():
+    result = KnowledgeRetriever(_memory_model()).retrieve(
+        "اشرح ذاكرة المشروع",
+        authorized_current_project=True,
+        evidence_scope="project_state",
+    )
+
+    assert result["type"] == "memory"
+    assert result["memory_focus"] == "architecture"
+    paths = {item["path"] for item in result["components"]}
+    assert "lab_v4_dev/conversation/dialogue_memory.py" in paths
+    assert "lab_v4_dev/memory/session_state.py" in paths
+    assert "lab_v4_dev/memory/conversation_archive.py" in paths
+    dialogue = next(
+        item for item in result["components"]
+        if item["path"] == "lab_v4_dev/conversation/dialogue_memory.py"
+    )
+    assert "restore_snapshot" in dialogue["functions"]
+
+
+def test_project_memory_answer_uses_local_evidence_without_provider(monkeypatch):
+    evidence = {
+        "type": "memory",
+        "memory_focus": "architecture",
+        "components": [
+            {
+                "path": "lab_v4_dev/conversation/dialogue_memory.py",
+                "classes": ["DialogueMemory"],
+                "functions": ["restore_snapshot", "update", "snapshot"],
+            },
+            {
+                "path": "lab_v4_dev/memory/session_state.py",
+                "classes": [],
+                "functions": ["get_session_index", "get_session_by_id"],
+            },
+        ],
+        "evidence_count": 2,
+        "provenance": {"source": "project knowledge model"},
+    }
+    monkeypatch.setattr(manager_module, "retrieve_for_question", lambda *_a, **_k: evidence)
+    monkeypatch.setattr(
+        manager_module,
+        "gateway_ask",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("project-memory answer must not require an external provider")
+        ),
+    )
+    orchestrator = LocalOnlyOrchestrator()
+    manager = ConversationManager(orchestrator, DialogueMemory(orchestrator.context))
+
+    result = manager.process("اشرح ذاكرة المشروع")
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_project_memory_evidence"
+    assert result["provider_used"] is False
+    assert "lab_v4_dev/conversation/dialogue_memory.py" in result["text"]
+    assert "restore_snapshot" in result["text"]
+    assert orchestrator.calls == []
