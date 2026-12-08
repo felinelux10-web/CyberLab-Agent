@@ -161,6 +161,16 @@ def test_project_memory_question_keeps_current_project_scope():
     assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
 
 
+def test_project_memory_scope_is_not_dependent_on_word_order():
+    parsed = parse("كيف تعمل الذاكرة في مشروعنا؟")
+    device_memory = parse("اشرح ذاكرة الهاتف")
+
+    assert parsed["conversation_domain"] == "project"
+    assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
+    assert device_memory["conversation_domain"] == "general"
+    assert device_memory["semantic_pattern"] == "DEVICE_MEMORY_KNOWLEDGE"
+
+
 def test_project_memory_correction_is_not_reinterpreted_as_device_ram():
     parsed = parse("لا أقصد RAM، أقصد ذاكرات المشروع")
 
