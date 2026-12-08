@@ -1017,7 +1017,7 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
             "مشروع عام", "مشاريع اخرى", "مشاريع أخرى",
         ))
         project_memory_subject_markers = (
-            "ذاكرة", "ذاكره", "ذاكرات", "ذواكر", "ram", "memory", "memories",
+            "ذاكرة", "ذاكره", "ذاكرات", "ذواكر", "memory", "memories",
         )
         project_reference_markers = (
             "المشروع", "مشروعنا", "مشروعك", "هذا المشروع", "المشروع الحالي",
