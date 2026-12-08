@@ -987,15 +987,15 @@ def session_selector(raw: str) -> dict:
     # are explicit requests to retrieve a prior discussion by its topic.
     # Do not let them fall through to a generic knowledge answer.
     topic_recall_match = re.search(
-        r"(?:استرجع|استرجاع|نسترجع|نسترجع|استعادة|استعد)"
-        r".{0,120}?(?:موضوع|الموضوع|نقاش|النقاش)\\s+(.+?)(?:[؟?،؛]|$)",
+        r"(?:استرجع|استرجاع|نسترجع|استعادة|استعد)"
+        r".{0,120}?(?:موضوع|الموضوع|نقاش|النقاش)\s+(.+?)(?:[؟?،؛]|$)",
         text,
     )
     if topic_recall_match:
-        topic_query = topic_recall_match.group(1).strip(" \\t\\r\\n.,،؛:!?؟")
-        topic_query = re.sub(r"^(?:عن|حول|موضوع|الموضوع)\\s+", "", topic_query).strip()
+        topic_query = topic_recall_match.group(1).strip(" \t\r\n.,،؛:!?؟")
+        topic_query = re.sub(r"^(?:عن|حول|موضوع|الموضوع)\s+", "", topic_query).strip()
         topic_query = re.sub(
-            r"\\s+(?:في|ضمن)\\s+(?:الجلسة|الحوار|المحادثة).*$",
+            r"\s+(?:في|ضمن)\s+(?:الجلسة|الحوار|المحادثة).*$",
             "",
             topic_query,
         ).strip()
