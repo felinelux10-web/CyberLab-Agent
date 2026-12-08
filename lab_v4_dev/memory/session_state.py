@@ -983,6 +983,29 @@ def session_selector(raw: str) -> dict:
     if last_session_dialogue_reference:
         return {"kind": "previous_dialogue", "report_mode": report_mode}
 
+    # "استرجع موضوع X" and "نسترجع سياق الحوار الذي ناقشنا فيه X"
+    # are explicit requests to retrieve a prior discussion by its topic.
+    # Do not let them fall through to a generic knowledge answer.
+    topic_recall_match = re.search(
+        r"(?:استرجع|استرجاع|نسترجع|نسترجع|استعادة|استعد)"
+        r".{0,120}?(?:موضوع|الموضوع|نقاش|النقاش)\\s+(.+?)(?:[؟?،؛]|$)",
+        text,
+    )
+    if topic_recall_match:
+        topic_query = topic_recall_match.group(1).strip(" \\t\\r\\n.,،؛:!?؟")
+        topic_query = re.sub(r"^(?:عن|حول|موضوع|الموضوع)\\s+", "", topic_query).strip()
+        topic_query = re.sub(
+            r"\\s+(?:في|ضمن)\\s+(?:الجلسة|الحوار|المحادثة).*$",
+            "",
+            topic_query,
+        ).strip()
+        if topic_query:
+            return {
+                "kind": "search",
+                "query": topic_query,
+                "report_mode": "summary",
+            }
+
     # A topic-qualified reference to a previous dialogue is a saved-session
     # search, even when the wording says "الحوار السابق" rather than "الجلسة السابقة".
     # Keep generic "ملخص الحوار السابق عن الموضوع" in the live-dialogue route;
@@ -1044,6 +1067,19 @@ def session_selector(raw: str) -> dict:
         query = re.sub(r"^(?:موضوع|الموضوع)\s+", "", query).strip()
         query = re.sub(r"^(?:جلسة|الجلسة|جلسه|الجلسه)\s+", "", query, flags=re.IGNORECASE).strip()
         return {"kind": "search", "query": query, "report_mode": report_mode}
+    topic_inventory_markers = (
+        "مواضيع الجلسات", "موضوعات الجلسات", "عناوين المواضيع",
+        "عناوين موضوعات الجلسات", "قائمة بمواضيع الجلسات",
+        "قائمة فيها عناوين المواضيع", "عناوين الجلسات",
+        "المواضيع التي ناقشنا", "الموضوعات التي ناقشنا",
+    )
+    if any(marker in text for marker in topic_inventory_markers):
+        return {
+            "kind": "list",
+            "session_type": "dialogue",
+            "report_mode": "summaries",
+        }
+
     list_markers = (
         "جميع الجلسات", "كل الجلسات", "الجلسات كلها", "جلساتنا كلها",
         "كل الجلسات المحفوظة", "جميع الجلسات المحفوظة",
