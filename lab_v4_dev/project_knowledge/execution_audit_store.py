@@ -6,13 +6,27 @@ PIE-009B — Execution Audit Store
 """
 
 import json
+import os
 from pathlib import Path
+
+
+_DEFAULT_PATH = object()
 
 
 class ExecutionAuditStore:
 
-    def __init__(self, path="execution_audit.json"):
-        self.path = Path(path)
+    def __init__(self, path=_DEFAULT_PATH):
+        if path is _DEFAULT_PATH:
+            configured_path = "execution_audit.json"
+            runtime_dir = os.environ.get("CYBERLAB_TEST_RUNTIME_DIR")
+            if runtime_dir:
+                configured_path = str(
+                    Path(runtime_dir) / "execution_audit.json"
+                )
+            self.path = Path(configured_path)
+        else:
+            # Explicit paths are caller-owned (e.g. tmp_path in tests).
+            self.path = Path(path)
 
     def save(self, logs):
 
