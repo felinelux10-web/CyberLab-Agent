@@ -348,16 +348,17 @@ class Agent:
                         or ""
                     ).strip() or None,
                 )
-                process = self.conv_manager.process
                 try:
                     import inspect
-                    accepts_scope = "_request_context" in inspect.signature(process).parameters
+                    accepts_scope = "_request_context" in inspect.signature(
+                        self.conv_manager.process
+                    ).parameters
                 except (TypeError, ValueError):
                     accepts_scope = False
-                result = (
-                    process(request.raw_text, _request_context=request_context)
-                    if accepts_scope else process(request.raw_text)
+                process_kwargs = (
+                    {"_request_context": request_context} if accepts_scope else {}
                 )
+                result = self.conv_manager.process(request.raw_text, **process_kwargs)
         except KeyboardInterrupt:
             # A user interrupt is a terminal cancellation, not a successful turn.
             control.cancel()
