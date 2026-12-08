@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 from lab_v4_dev.project_knowledge.execution_audit_logger import (
     ExecutionAuditLogger,
@@ -27,6 +26,7 @@ def test_explicit_store_path_is_not_redirected(tmp_path, monkeypatch):
     runtime_dir = tmp_path / "runtime"
     runtime_dir.mkdir()
     explicit_path = tmp_path / "caller-owned" / "audit.json"
+    explicit_path.parent.mkdir()
     monkeypatch.setenv("CYBERLAB_TEST_RUNTIME_DIR", str(runtime_dir))
 
     store = ExecutionAuditStore(path=explicit_path)
@@ -79,3 +79,14 @@ def test_logger_default_path_is_redirected_but_explicit_path_is_preserved(
 
     assert (runtime_dir / "execution_audit.json").exists()
     assert not (tmp_path / "execution_audit.json").exists()
+
+
+def test_default_path_remains_project_relative_without_test_runtime(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("CYBERLAB_TEST_RUNTIME_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    store = ExecutionAuditStore()
+
+    assert store.path == tmp_path / "execution_audit.json"
