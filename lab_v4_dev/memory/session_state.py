@@ -988,7 +988,7 @@ def session_selector(raw: str) -> dict:
     # Do not let them fall through to a generic knowledge answer.
     topic_recall_match = re.search(
         r"(?:استرجع|استرجاع|نسترجع|استعادة|استعد)"
-        r".{0,120}?(?:موضوع|الموضوع|نقاش|النقاش)\s+(.+?)(?:[؟?،؛]|$)",
+        r".{0,120}?(?:موضوع|الموضوع)\s+(.+?)(?:[؟?،؛]|$)",
         text,
     )
     if topic_recall_match:
