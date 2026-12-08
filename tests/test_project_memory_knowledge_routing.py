@@ -90,6 +90,28 @@ def test_named_topic_recall_selects_saved_dialogue_search():
     )["output_kind"] == "summary"
 
 
+def test_named_topic_recall_reaches_saved_session_owner(monkeypatch):
+    calls = []
+    orchestrator = SimpleNamespace(
+        context=ContextStore(),
+        handle=lambda text, parsed=None, **kwargs: (
+            calls.append((text, parsed, kwargs))
+            or {"status": "success", "text": "SAVED DIALOGUE OWNER"}
+        ),
+    )
+    manager = ConversationManager(orchestrator, DialogueMemory(orchestrator.context))
+
+    result = manager.process("اريد استرجاع موضوع الفن التشكيلي والنقش البارز")
+
+    assert result["status"] == "success"
+    assert result["text"] == "SAVED DIALOGUE OWNER"
+    assert calls
+    parsed = calls[-1][1]
+    assert parsed["intent"] == Intent.SESSION_RESTORE
+    assert parsed["session_selector"]["kind"] == "search"
+    assert parsed["session_selector"]["query"] == "الفن التشكيلي والنقش البارز"
+
+
 def test_saved_dialogue_topic_inventory_lists_dialogue_summaries():
     selected = session_selector(
         "ماهي مواضيع الجلسات المحفظة التي تظهر عندك اكتب قائمة فيها عناوين المواضيع التي ناقشنا"
