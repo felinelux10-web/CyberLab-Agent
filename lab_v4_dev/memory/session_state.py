@@ -509,8 +509,6 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         or str(detail.get("session_id") or "").strip() != session_id
     ):
         detail = dict(item)
-    detail = _attach_sqlite_dialogue_transcript(detail, session_id)
-
     dialogue = detail.get("dialogue_state")
     if not isinstance(dialogue, dict):
         dialogue = {}
@@ -600,21 +598,9 @@ def search_sessions(query: str = "", *, status: str | None = None,
             continue
         if project and str(project).casefold() not in _session_text(item).casefold():
             continue
-        session_id = str(item.get("session_id") or "").strip()
         candidate = dict(item)
-        if session_id:
-            # The archive index is intentionally compact. Search must hydrate
-            # the exact detail record (and its SQLite transcript) before ranking;
-            # otherwise old dialogue content is invisible even when it is saved.
-            detail = _load_session_detail(session_id)
-            if (
-                isinstance(detail, dict)
-                and str(detail.get("session_id") or "").strip() == session_id
-            ):
-                candidate = {**candidate, **detail}
-            candidate = _attach_sqlite_dialogue_transcript(candidate, session_id)
-        if str(candidate.get("session_type") or "").casefold() == "dialogue":
-            candidate["_dialogue_content"] = _saved_dialogue_search_content(candidate)
+        if str(item.get("session_type") or "").casefold() == "dialogue":
+            candidate["_dialogue_content"] = _saved_dialogue_search_content(item)
         candidates.append(candidate)
     if not needle:
         return sorted(candidates, key=_session_updated_key, reverse=True)[:max(1, int(limit))]
