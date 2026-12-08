@@ -147,6 +147,14 @@ Checkpoint: `436a29a3542440c75d97bb19ef8e24fe2a845b00`.
 - Legacy `process(text)` test doubles remain supported; no routing decision or response format was changed.
 - Regression coverage passed: 41 context/ownership tests and 42 focused acceptance tests.
 
+### 14. P-TOOL boundary audit
+
+**Status: COMPLETED — no code change required.**
+
+- `P-TOOL` is currently a provider-synthesis route owned by `provider_fallback.handle_provider_intent`, not a local tool-call execution bus.
+- No independent local `tool_call`, tool adapter, or tool registry exists in the current runtime; adding a synthetic registry would duplicate `HANDLER_REGISTRY` and change ownership without a real consumer.
+- Existing route, provider-fallback, and legacy-parity coverage passed: 89 tests.
+
 
 ## Verified CI evidence
 
