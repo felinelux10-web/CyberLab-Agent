@@ -262,7 +262,7 @@ def route_request(
             and route_decision.session_ref is not None
         ) or (
             evidence_scope == "saved_sessions"
-            and selector_kind == "list"
+            and selector_kind in {"list", "search"}
             and route_decision.session_ref is None
         )
         if not valid_scope:
