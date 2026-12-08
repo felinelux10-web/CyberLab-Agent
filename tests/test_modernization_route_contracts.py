@@ -272,3 +272,27 @@ def test_agent_enforces_deadline_for_local_turns_without_model_or_tool_wait(monk
 
     assert result["status"] == "budget_exhausted"
     assert agent._last_turn_lifecycle.phase == "budget_exhausted"
+
+def test_request_context_keeps_request_scope_explicit_and_restricted_by_default():
+    from lab_v4_dev.core.contracts import RequestContext
+
+    context = RequestContext(
+        request_id="request-1",
+        session_id="session-1",
+        project_scope="project-1",
+        route="L-LIVE",
+        evidence_scope="live_exchanges",
+    )
+
+    assert context.permission_profile == "restricted"
+    assert context.session_id == "session-1"
+    assert context.project_scope == "project-1"
+
+
+def test_request_context_rejects_invalid_route_and_evidence_scope():
+    from lab_v4_dev.core.contracts import RequestContext
+
+    with pytest.raises(ValueError, match="invalid request route"):
+        RequestContext(request_id="request-2", route="L-UNKNOWN")
+    with pytest.raises(ValueError, match="invalid request evidence_scope"):
+        RequestContext(request_id="request-3", evidence_scope="all_memory")

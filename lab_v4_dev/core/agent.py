@@ -12,7 +12,7 @@ from lab_v4_dev.memory.store import MemoryStore
 from lab_v4_dev.monitor.health_check import check_health
 from lab_v4_dev.loop.event_loop import EventLoop
 from lab_v4_dev.core.orchestrator import Orchestrator
-from lab_v4_dev.core.contracts import Request, Response, TurnLifecycle
+from lab_v4_dev.core.contracts import Request, RequestContext, Response, TurnLifecycle
 from lab_v4_dev.core.turn_control import TurnControl, activate_turn_control
 from lab_v4_dev.context.context_store import ContextStore
 from lab_v4_dev.dni.dni_core import DNICore
@@ -380,6 +380,14 @@ class Agent:
             self.dialogue_memory.snapshot()
             if getattr(self, "dialogue_memory", None)
             else None
+        )
+        route_decision = result.get("route_decision") if isinstance(result, dict) else None
+        self._last_request_context = RequestContext(
+            request_id=turn.request_id,
+            source=request.source,
+            session_id=str((dialogue_after or {}).get("session_id") or "").strip() or None,
+            route=getattr(route_decision, "route", None),
+            evidence_scope=getattr(route_decision, "evidence_scope", "none") or "none",
         )
 
         if dialogue_after is not None and dialogue_after != dialogue_before:

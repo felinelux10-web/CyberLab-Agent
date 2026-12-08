@@ -115,6 +115,29 @@ class Request:
         return cls(raw_text=str(value))
 
 
+@dataclass(frozen=True)
+class RequestContext:
+    """Explicit per-request scope carried for diagnostics and tool boundaries."""
+
+    request_id: str
+    source: str = "user"
+    session_id: str | None = None
+    project_scope: str | None = None
+    permission_profile: str = "restricted"
+    route: str | None = None
+    evidence_scope: str = "none"
+
+    def __post_init__(self) -> None:
+        if not str(self.request_id).strip():
+            raise ValueError("request_id must be non-empty")
+        if self.route is not None and self.route not in ROUTES:
+            raise ValueError(f"invalid request route: {self.route}")
+        if self.evidence_scope not in EVIDENCE_SCOPES:
+            raise ValueError(f"invalid request evidence_scope: {self.evidence_scope}")
+        if not str(self.permission_profile).strip():
+            raise ValueError("permission_profile must be non-empty")
+
+
 @dataclass
 class Context:
     """Operational context boundary."""
