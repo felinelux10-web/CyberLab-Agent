@@ -11,6 +11,7 @@ from lab_v4_dev.conversation.conversation_manager import ConversationManager
 from lab_v4_dev.conversation.dialogue_memory import DialogueMemory
 from lab_v4_dev.intent.intent_parser import parse
 from lab_v4_dev.intent.intents import Intent
+from lab_v4_dev.memory.session_state import session_route_contract, session_selector
 
 
 class LocalOnlyOrchestrator:
@@ -72,6 +73,48 @@ def _memory_model():
             metadata={"functions": functions, "classes": classes, "imports": [], "calls": []},
         ))
     return model
+
+
+def test_named_topic_recall_selects_saved_dialogue_search():
+    first = session_selector("اريد استرجاع موضوع الفن التشكيلي والنقش البارز")
+    second = session_selector(
+        "انا قلت نسترجع سياق الحوار الذي كنا نناقش فيه موضوع الفن التشكيلي والنقش البارز"
+    )
+
+    assert first["kind"] == "search"
+    assert first["query"] == "الفن التشكيلي والنقش البارز"
+    assert second["kind"] == "search"
+    assert second["query"] == "الفن التشكيلي والنقش البارز"
+    assert session_route_contract(
+        "اريد استرجاع موضوع الفن التشكيلي والنقش البارز"
+    )["output_kind"] == "summary"
+
+
+def test_saved_dialogue_topic_inventory_lists_dialogue_summaries():
+    selected = session_selector(
+        "ماهي مواضيع الجلسات المحفظة التي تظهر عندك اكتب قائمة فيها عناوين المواضيع التي ناقشنا"
+    )
+
+    assert selected["kind"] == "list"
+    assert selected["session_type"] == "dialogue"
+    assert selected["report_mode"] == "summaries"
+    contract = session_route_contract(
+        "ماهي مواضيع الجلسات المحفظة التي تظهر عندك اكتب قائمة فيها عناوين المواضيع التي ناقشنا"
+    )
+    assert contract["output_kind"] == "list"
+
+
+def test_exact_saved_session_live_test_phrases_keep_their_selectors():
+    count = session_selector("هل يوجد جلسات محفوظة كم عددهم")
+    latest_three = session_selector("اكتب ملخص لآخر 3 جلسات محفوظة")
+    numbered = session_selector("استرجاع الجلسة المحفوظة رقم 7")
+
+    assert count["kind"] == "count"
+    assert latest_three["kind"] == "list"
+    assert latest_three["limit"] == 3
+    assert latest_three["report_mode"] == "summaries"
+    assert numbered["kind"] == "number"
+    assert numbered["number"] == 7
 
 
 def test_project_memory_question_keeps_current_project_scope():
