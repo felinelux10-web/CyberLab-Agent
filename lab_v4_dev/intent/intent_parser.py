@@ -1006,17 +1006,17 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
             "مشروع اخر", "مشروع آخر", "مشروع خارجي", "مشروع وهمي",
             "مشروع عام", "مشاريع اخرى", "مشاريع أخرى",
         ))
-        project_memory_markers = (
-            "ذاكرة المشروع", "ذاكره المشروع", "ذاكرات المشروع",
-            "الذاكرات المشروع", "ذواكر المشروع", "الذواكر المشروع",
-            "ذاكرة مشروعنا", "ذاكرات مشروعنا", "ذواكر مشروعنا",
-            "ذاكرة cyberlab", "ذاكرات cyberlab", "ذواكر cyberlab",
-            "ذاكرة الوكيل", "ذاكرات الوكيل", "ذواكر الوكيل",
-            "ذاكرة النظام الداخلي", "ذاكرات النظام الداخلي",
+        project_memory_subject_markers = (
+            "ذاكرة", "ذاكره", "ذاكرات", "ذواكر", "ram", "memory", "memories",
+        )
+        project_reference_markers = (
+            "المشروع", "مشروعنا", "مشروعك", "هذا المشروع", "المشروع الحالي",
+            "cyberlab", "الوكيل", "النظام الداخلي",
         )
         project_memory_question = (
             not external_project_memory
-            and any(marker in normalized_memory_question for marker in project_memory_markers)
+            and any(marker in normalized_memory_question for marker in project_memory_subject_markers)
+            and any(marker in normalized_memory_question for marker in project_reference_markers)
         )
         return {
             "intent": Intent.PERSONAL_CHAT, "target": "", 
