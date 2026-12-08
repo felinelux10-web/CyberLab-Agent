@@ -988,7 +988,8 @@ def session_selector(raw: str) -> dict:
     # Do not let them fall through to a generic knowledge answer.
     topic_recall_match = re.search(
         r"(?:استرجع|استرجاع|نسترجع|استعادة|استعد)"
-        r".{0,120}?(?:موضوع|الموضوع)\s+(.+?)(?:[؟?،؛]|$)",
+        r".{0,120}?(?:موضوع|الموضوع)\s+(.+?)"
+        r"(?=\s+(?:ثم|بعد ذلك|دون|بدون)\b|[؟?،؛]|$)",
         text,
     )
     if topic_recall_match:
@@ -999,6 +1000,10 @@ def session_selector(raw: str) -> dict:
             "",
             topic_query,
         ).strip()
+        if normalize(topic_query).casefold() in {
+            "اخر", "آخر", "اخرى", "أخرى", "موضوع اخر", "موضوع آخر",
+        }:
+            topic_query = ""
         if topic_query:
             return {
                 "kind": "search",
