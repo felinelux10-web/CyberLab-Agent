@@ -7,7 +7,8 @@ Last updated: 2026-12-08
 - Repository: `felinelux10-web/CyberLab-Agent`
 - Target branch: `work/FRIENDLY-DIALOGUE-REPAIR-01`
 - Previous accepted behavioral baseline before Phase B: `4bbfc4d28f714db4d61e970eb3eb5d89c734d4ae`
-- Current remote Phase B checkpoint: `1ed39b69d95cc0c8157b019d233dd24aada47656`
+- Phase B completion checkpoint (historical): `1ed39b69d95cc0c8157b019d233dd24aada47656`
+- Current live-repair code checkpoint: `08dc330342b3dd1d62479c49c4e1d019b95c7754`
 - Work was applied to the existing remote repair branch only.
 - No `main`/ `master` branch was modified.
 - No changes were applied to the user's local Termux working copy in this phase.
@@ -166,6 +167,52 @@ Checkpoint: `f42cab618ce26f3c931705cbf2787ba8d32d014c`.
 - Full project suite passed: **1297 tests** with `PYTHONPATH="$PWD" python3 -m pytest -q --ignore=tests/smoke_test.py`.
 
 
+## Live conversation regression repair — 2026-12-08
+
+Code checkpoint: `08dc330342b3dd1d62479c49c4e1d019b95c7754`
+
+This batch follows the observed live failures rather than a structural refactor.
+
+### 1. Project-memory questions
+
+- The early device-memory classifier now distinguishes project-memory references from device RAM/status questions across common Arabic word orders and singular/plural forms.
+- Project-memory questions receive a project knowledge scope and a dedicated `memory` retrieval class.
+- Retrieval returns actual indexed source paths, classes, functions, and relationships for dialogue memory, session state, archives, evidence retrieval, and project knowledge.
+- The local response is composed directly from retrieved source evidence. It does not call the provider; an empty evidence set is reported as an evidence gap rather than replaced with a generic RAM explanation.
+
+### 2. Neutral opinion about the current project
+
+- A project-opinion semantic pattern prevents the request from being reclassified as a generic AI-self question.
+- The knowledge layer builds a compact source-backed snapshot from the current project inventory.
+- The response is produced locally and distinguishes structural facts from operational claims. This avoids the observed provider HTTP 401 for this specific project-opinion request.
+- Provider credentials and the general provider error path have **not** been repaired by this change.
+
+### 3. Explicit device cleanup
+
+- A cleanup verb plus a device target is resolved before the read-only device-memory/RAM capability guard.
+- Temporal preambles such as `الآن أريد تنظيف...` are accepted.
+- Negated cleanup requests remain non-executable.
+- The handler now states the actual boundary: it cleans accessible Termux cache/temp/Python/log locations; it does not free Android RAM or clear other Android apps' private caches.
+
+### 4. Saved-dialogue topic retrieval and route ownership
+
+- Requests such as `استرجع موضوع X` and `نسترجع سياق الحوار ... موضوع X` are recognized as saved-dialogue searches.
+- Unnamed interrupted-dialogue recovery is not converted into a search for a placeholder such as `موضوع آخر`.
+- A saved-session selector owns the `L-SESSION` route; a live-context recovery override cannot silently replace it. An explicit clarification override remains allowed.
+- An unresolved topic search carries `saved_sessions` evidence scope, and dispatch accepts that scope for the search selector instead of rejecting it as an invalid route contract.
+- The saved-session topic inventory wording now selects a dialogue-summary list. Count, last-three, and explicit numbered-session selectors have regression coverage.
+
+### 5. Search the actual saved dialogue evidence
+
+- Topic search now examines the full per-session detail record, not only compact index metadata.
+- Searchable evidence includes `transcript_archive`, `exchange_archive`, failed exchange archives, legacy `history`/`turns`, and SQLite dialogue exchanges.
+- Role/content history records are recognized; system, developer, and tool records are excluded.
+- Session identity checks are preserved, and detail/SQLite data is read once per search candidate to avoid duplicate database work.
+
+### Regression coverage
+
+New focused coverage is in `tests/test_project_memory_knowledge_routing.py`. It includes project-memory routing and local evidence, project-opinion fallback without a provider, cleanup precedence and negation, named-topic session routing, topic inventory/count/latest/number selectors, and multi-store dialogue search with system-record exclusion.
+
 ## Verified CI evidence
 
 The current full-suite workflow is required, not advisory.
@@ -212,6 +259,14 @@ At Phase B completion commit `1ed39b6` (workflow run 1140):
 - Full-suite runtime: 43.71 seconds.
 - Both workflow jobs: success.
 
+At live-repair checkpoint `08dc330`:
+
+- Dialogue/memory/knowledge regression job: **639 passed**.
+- Full project suite: **1316 passed**.
+- Full-suite runtime: 44.92 seconds.
+- Android diagnostics compilation: success.
+- Both workflow jobs: success.
+
 Earlier accepted checkpoints also passed their full suite:
 - `12db6bb`: 630 regression / 1245 full.
 - `c145a17`: 631 regression / 1246 full.
@@ -231,6 +286,14 @@ Intermediate failed attempts were retained in branch history and corrected by la
 4. Audit the remaining local-first route contracts: social and saved-session routes must remain provider-free; factual routes must retrieve local evidence before optional provider composition.
 5. Re-run the Android/Termux startup and the full local test suite after the remote branch is synced.
 6. Keep architectural refactoring of the large `ConversationManager.process` out of scope until these behavioral contracts are verified; do not split modules merely to reduce file length.
+
+### Additional live-runtime checks still required
+
+7. After syncing, replay the exact Termux request `الآن أريد تنظيف الذاكرة، نظف ذاكرة الهاتف` and verify the cleaner's reported file counts/bytes against the actual filesystem. The parser/handler contract is CI-tested; the user's local storage effects are not.
+8. Replay the art-topic recall against the user's actual saved-session database, then inspect session 7 and the latest three sessions. The new search regression uses synthetic multi-store fixtures; it does not prove the user's local records are present or correctly migrated.
+9. Replay `اشرح ذاكرة المشروع`, `كيف تعمل الذاكرة في مشروعنا؟`, and the neutral project-opinion request in Termux. Confirm the response source is local evidence and that no provider call occurs.
+10. Investigate the remaining provider HTTP 401 for requests that still legitimately require a provider. The project-opinion route now has a local evidence path; this is not a global provider fallback or credential repair.
+11. Validate any remaining claims about named project APIs against the current branch's AST/source inventory. Do not treat names such as classes or dotted methods as real unless they are present in the indexed source evidence.
 
 ## Local sync procedure
 
