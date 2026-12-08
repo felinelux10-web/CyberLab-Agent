@@ -110,6 +110,9 @@ def test_named_topic_recall_reaches_saved_session_owner(monkeypatch):
     assert parsed["intent"] == Intent.SESSION_RESTORE
     assert parsed["session_selector"]["kind"] == "search"
     assert parsed["session_selector"]["query"] == "الفن التشكيلي والنقش البارز"
+    route_decision = calls[-1][2].get("route_decision")
+    assert route_decision.route == "L-SESSION"
+    assert route_decision.evidence_scope in {"saved_session", "saved_sessions"}
 
 
 def test_saved_dialogue_topic_inventory_lists_dialogue_summaries():
