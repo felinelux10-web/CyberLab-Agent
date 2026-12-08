@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from lab_v4_dev.project_knowledge.execution_audit_logger import (
     ExecutionAuditLogger,
@@ -89,4 +90,5 @@ def test_default_path_remains_project_relative_without_test_runtime(
 
     store = ExecutionAuditStore()
 
-    assert store.path == tmp_path / "execution_audit.json"
+    # Preserve the original relative-path behavior outside the test runtime.
+    assert store.path == Path("execution_audit.json")
