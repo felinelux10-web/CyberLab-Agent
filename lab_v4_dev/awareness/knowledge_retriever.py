@@ -105,7 +105,9 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
         return ProjectScope.EXTERNAL_PROJECT
     if any(marker in q for marker in generic_markers):
         return ProjectScope.GENERIC_PROJECT
-    if any(marker in q for marker in current_markers):
+    if any(marker in q for marker in current_markers) or any(marker in q for marker in (
+        "هذا المشروع", "المشروع الحالي", "هذا النظام", "النظام الحالي",
+    )):
         return ProjectScope.CURRENT_PROJECT
     if extract_file_paths(q):
         return ProjectScope.CURRENT_PROJECT
@@ -149,6 +151,10 @@ class QuestionClassifier:
         "ذاكرة", "الذاكرة", "ذاكره", "الذاكره", "ذاكرات", "الذاكرات",
         "ذواكر", "الذواكر", "memory", "memories",
     }
+    OPINION_MARKERS = {
+        "ما رأيك", "ما رايك", "كيف ترى", "كيف تنظر", "تقييمك",
+        "تقييم", "بكل حيادية", "بكل حياديه", "رأيك الخاص", "رايك الخاص",
+    }
     
     @classmethod
     def classify(cls, question: str) -> str:
@@ -164,6 +170,8 @@ class QuestionClassifier:
             return "architecture"
         if any(m in q for m in cls.RELATIONSHIP_MARKERS):
             return "relationship"
+        if any(m in q for m in cls.OPINION_MARKERS):
+            return "opinion"
         if any(m in q for m in cls.EXECUTION_MARKERS):
             return "execution"
         if any(m in q for m in cls.FILE_MARKERS):
@@ -211,6 +219,8 @@ class KnowledgeRetriever:
         
         if question_type == "memory":
             result = self._retrieve_memory(question)
+        elif question_type == "opinion":
+            result = self._retrieve_opinion(question)
         elif question_type == "architecture":
             result = self._retrieve_architecture(question)
         elif question_type == "component":
@@ -277,6 +287,51 @@ class KnowledgeRetriever:
                 identifiers.append(word.lower())
         return list(dict.fromkeys(identifiers))
     
+    def _retrieve_opinion(self, question: str) -> Dict[str, Any]:
+        """Collect a compact, source-backed snapshot for neutral project evaluation."""
+        preferred_paths = (
+            "run.py",
+            "lab_v4_dev/core/agent.py",
+            "lab_v4_dev/conversation/conversation_manager.py",
+            "lab_v4_dev/core/orchestrator.py",
+            "lab_v4_dev/core/contracts.py",
+            "lab_v4_dev/conversation/dialogue_memory.py",
+            "lab_v4_dev/memory/session_state.py",
+            "lab_v4_dev/memory/conversation_archive.py",
+            "lab_v4_dev/memory/evidence_retriever.py",
+            "lab_v4_dev/llm/gateway.py",
+        )
+        components = []
+        for path in preferred_paths:
+            entity = self.model.get_entity_by_path(path)
+            if entity is None:
+                continue
+            components.append({
+                "name": entity.name,
+                "path": entity.path,
+                "layer": entity.layer,
+                "classes": entity.metadata.get("classes", []),
+                "functions": entity.metadata.get("functions", []),
+            })
+        return {
+            "type": "opinion",
+            "project_name": self.model.project_name,
+            "total_entities": len(self.model.entities),
+            "layers": list(self.model.layers.keys()),
+            "entry_points": list(self.model.entry_points),
+            "components": components,
+            "evidence_count": len(components),
+            "provenance": {
+                "source": "project knowledge model",
+                "confidence": ConfidenceLevel.STATIC_VERIFIED,
+                "evidence": "static source inventory and AST symbols",
+            },
+            "recommendation": (
+                "قدّم تقييماً متوازناً يميز بين الحقائق البنيوية والاستنتاجات. "
+                "لا تدّعِ نجاحاً تشغيلياً أو جودة سلوكية لا تثبتها بيانات المصدر."
+            ),
+        }
+
     def _retrieve_memory(self, question: str) -> Dict[str, Any]:
         """Retrieve source-backed memory components instead of generic project facts."""
         memory_path_markers = (
