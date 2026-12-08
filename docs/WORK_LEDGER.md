@@ -1,6 +1,6 @@
 # Work Ledger — Dialogue and Memory Repair
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Repository and execution boundary
 
@@ -114,7 +114,27 @@ Final implementation checkpoint: `1ed39b69d95cc0c8157b019d233dd24aada47656`.
 
 **Cancellation boundary:** provider adapters use synchronous HTTP requests. A cancellation request cannot forcibly kill an in-flight `requests` call; it is observed when that call returns or reaches its bounded provider timeout. The gateway does not start another provider after cancellation. Shell-process cancellation is polled and terminates the process.
 
-No Phase C work was started. The remote changes have not been synced into the user's local Termux copy.
+### 11. Phase C — explicit request scope
+
+**Status: COMPLETED on the remote repair branch.**
+
+Checkpoint: `84766c45875e02debced4239f6b6945ed89bf77f`.
+
+- Added the immutable `RequestContext` contract with request identity, session/project scope, permission profile, route, and evidence scope.
+- `Agent.run` records the active request scope without changing the existing response shape.
+- Regression coverage verifies valid and invalid request scopes and direct lifecycle integration.
+
+### 12. Phase D — declarative tool boundary
+
+**Status: COMPLETED on the remote repair branch.**
+
+Checkpoint: `510d8ce5283b40c73922b60f4409a42aa8f2ca92`.
+
+- Added immutable `ToolContract` metadata for tool name, input schema, risk level, and explicitly allowed evidence scopes.
+- Invalid tool security metadata fails closed; no existing handler or tool execution path was moved in this stage.
+- Focused contract and acceptance coverage passed: 25 focused tests and 40 acceptance tests.
+
+The remote changes have not been synced into the user's local Termux copy.
 
 
 ## Verified CI evidence
