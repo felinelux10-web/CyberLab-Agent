@@ -145,11 +145,17 @@ class QuestionClassifier:
     COMPONENT_MARKERS = {
         "دور", "وظيفة", "مسؤولية", "مكون", "مكوّن", "component", "role",
     }
+    MEMORY_MARKERS = {
+        "ذاكرة", "الذاكرة", "ذاكره", "الذاكره", "ذاكرات", "الذاكرات",
+        "ذواكر", "الذواكر", "memory", "memories",
+    }
     
     @classmethod
     def classify(cls, question: str) -> str:
         """Classify a question to determine retrieval approach."""
         q = normalize_project_question(question).lower()
+        if any(m in q for m in cls.MEMORY_MARKERS):
+            return "memory"
         if any(m in q for m in cls.COMPARISON_MARKERS):
             return "component"
         if any(m in q for m in cls.COMPONENT_MARKERS):
@@ -203,7 +209,9 @@ class KnowledgeRetriever:
             return self._scope_safe_result(scope)
 
         
-        if question_type == "architecture":
+        if question_type == "memory":
+            result = self._retrieve_memory(question)
+        elif question_type == "architecture":
             result = self._retrieve_architecture(question)
         elif question_type == "component":
             result = self._retrieve_component(question)
@@ -269,6 +277,93 @@ class KnowledgeRetriever:
                 identifiers.append(word.lower())
         return list(dict.fromkeys(identifiers))
     
+    def _retrieve_memory(self, question: str) -> Dict[str, Any]:
+        """Retrieve source-backed memory components instead of generic project facts."""
+        memory_path_markers = (
+            "lab_v4_dev/memory/",
+            "lab_v4_dev/conversation/dialogue_memory.py",
+            "lab_v4_dev/conversation/conversation_manager.py",
+            "lab_v4_dev/awareness/knowledge_retriever.py",
+            "lab_v4_dev/awareness/project_knowledge.py",
+            "lab_v4_dev/awareness/project_memory.py",
+            "lab_v4_dev/context/context_store.py",
+        )
+        retrieval_markers = (
+            "استرجاع", "استرجع", "استعادة", "بحث", "ابحث", "قراءة",
+            "retrieval", "retrieve", "search",
+        )
+        persistence_markers = (
+            "حفظ", "احفظ", "تخزين", "تسجيل", "كتابة", "تحديث",
+            "persistence", "persist", "save", "write",
+        )
+        normalized = normalize_project_question(question).casefold()
+        if any(marker in normalized for marker in retrieval_markers):
+            memory_focus = "retrieval"
+        elif any(marker in normalized for marker in persistence_markers):
+            memory_focus = "persistence"
+        else:
+            memory_focus = "architecture"
+
+        components = []
+        for entity_id, entity in self.model.entities.items():
+            path = str(entity.path or "").replace("\\", "/").casefold()
+            if not any(marker in path for marker in memory_path_markers):
+                continue
+            if memory_focus == "retrieval" and not any(token in path for token in (
+                "evidence_retriever", "dialogue_knowledge", "session_state",
+                "conversation_archive", "knowledge_retriever",
+            )):
+                continue
+            if memory_focus == "persistence" and not any(token in path for token in (
+                "conversation_archive", "session_state", "store.py", "db.py",
+                "dialogue_memory", "personal_memory",
+            )):
+                continue
+            relationships = [
+                {
+                    "type": relationship.type,
+                    "path": (
+                        self.model.entities[relationship.to_entity].path
+                        if relationship.to_entity in self.model.entities
+                        else relationship.to_entity
+                    ),
+                    "evidence": (
+                        relationship.provenance.evidence
+                        if relationship.provenance
+                        else "relationship in project model"
+                    ),
+                }
+                for relationship in self.model.relationships
+                if relationship.from_entity == entity_id
+                or relationship.to_entity == entity_id
+            ]
+            components.append({
+                "name": entity.name,
+                "path": entity.path,
+                "layer": entity.layer,
+                "classes": entity.metadata.get("classes", []),
+                "functions": entity.metadata.get("functions", []),
+                "imports": entity.metadata.get("imports", []),
+                "relationships": relationships,
+            })
+        components.sort(key=lambda item: item["path"])
+        return {
+            "type": "memory",
+            "memory_focus": memory_focus,
+            "components": components[:16],
+            "evidence_count": len(components),
+            "provenance": {
+                "source": "project knowledge model",
+                "confidence": ConfidenceLevel.STATIC_VERIFIED,
+                "evidence": "static source paths, AST functions/classes, and relationship graph",
+            },
+            "recommendation": (
+                "اشرح أنظمة الذاكرة بالاستناد إلى الملفات والدوال المعروضة فقط. "
+                "ميّز بين الحوار الحي والجلسات المحفوظة والتخزين الدائم وفهرسة المعرفة. "
+                "إذا كانت قائمة الأدلة فارغة فصرّح بذلك ولا تستبدلها بشرح RAM أو حاوية عامة."
+            ),
+        }
+
     def _retrieve_architecture(self, question: str) -> Dict[str, Any]:
         """Retrieve architecture-related knowledge."""
         return {
