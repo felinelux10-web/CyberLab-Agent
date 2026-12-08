@@ -81,6 +81,13 @@ def test_project_memory_correction_is_not_reinterpreted_as_device_ram():
     assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
 
 
+def test_explicit_device_cleanup_wins_over_ram_status_guard():
+    parsed = parse("الآن أريد تنظيف الذاكرة، نظف ذاكرة الهاتف")
+
+    assert parsed["intent"] == Intent.CLEAN_DEVICE
+    assert parsed["semantic_pattern"] == "EXPLICIT_DEVICE_CLEANUP"
+
+
 def test_other_project_memory_does_not_claim_current_project_scope():
     parsed = parse("اشرح ذاكرة مشروع آخر")
 
