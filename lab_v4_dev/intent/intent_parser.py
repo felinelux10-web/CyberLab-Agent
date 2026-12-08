@@ -340,7 +340,7 @@ def _device_memory_request_kind(text: str) -> str | None:
     token_set = set(tokens)
     memory_terms = {
         "ram", "رام", "الرام", "ذاكرة", "الذاكرة", "ذاكره", "الذاكره",
-        "memory",
+        "ذاكرات", "الذاكرات", "ذواكر", "الذواكر", "memory", "memories",
     }
     if not token_set.intersection(memory_terms):
         return None
@@ -939,12 +939,35 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
 
     memory_request = _device_memory_request_kind(user_input)
     if memory_request == "knowledge":
+        normalized_memory_question = normalize(user_input).casefold()
+        external_project_memory = any(marker in normalized_memory_question for marker in (
+            "مشروع اخر", "مشروع آخر", "مشروع خارجي", "مشروع وهمي",
+            "مشروع عام", "مشاريع اخرى", "مشاريع أخرى",
+        ))
+        project_memory_markers = (
+            "ذاكرة المشروع", "ذاكره المشروع", "ذاكرات المشروع",
+            "الذاكرات المشروع", "ذواكر المشروع", "الذواكر المشروع",
+            "ذاكرة مشروعنا", "ذاكرات مشروعنا", "ذواكر مشروعنا",
+            "ذاكرة cyberlab", "ذاكرات cyberlab", "ذواكر cyberlab",
+            "ذاكرة الوكيل", "ذاكرات الوكيل", "ذواكر الوكيل",
+            "ذاكرة النظام الداخلي", "ذاكرات النظام الداخلي",
+        )
+        project_memory_question = (
+            not external_project_memory
+            and any(marker in normalized_memory_question for marker in project_memory_markers)
+        )
         return {
-            "intent": Intent.PERSONAL_CHAT, "target": "", "context": "general",
-            "confidence": 0.90, "raw": user_input, "entity_type": "CONCEPT",
-            "semantic_pattern": "DEVICE_MEMORY_KNOWLEDGE",
-            "conversation_domain": "general", "conversation_act": "CASUAL_CONVERSATION",
-            "conversation_confidence": 0.90,
+            "intent": Intent.PERSONAL_CHAT, "target": "", 
+            "context": "project_level" if project_memory_question else "general",
+            "confidence": 0.94 if project_memory_question else 0.90,
+            "raw": user_input, "entity_type": "COMPONENT" if project_memory_question else "CONCEPT",
+            "semantic_pattern": (
+                "PROJECT_MEMORY_KNOWLEDGE" if project_memory_question
+                else "DEVICE_MEMORY_KNOWLEDGE"
+            ),
+            "conversation_domain": "project" if project_memory_question else "general",
+            "conversation_act": "CASUAL_CONVERSATION",
+            "conversation_confidence": 0.94 if project_memory_question else 0.90,
         }
     if memory_request == "unsupported":
         return {
