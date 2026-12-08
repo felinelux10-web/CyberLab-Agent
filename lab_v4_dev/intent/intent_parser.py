@@ -927,6 +927,33 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
         }
 
     # Semantic guards must run before broad NLU/family/cache fallbacks.
+    cleanup_tokens = re.findall(
+        r"[\\w]+", normalize(str(user_input or "")).casefold(), flags=re.UNICODE
+    )
+    if (
+        cleanup_tokens
+        and cleanup_tokens[0] not in _ACTION_QUERY_OPENERS
+        and _has_cleanup_action(user_input)
+        and _has_stem_token(user_input, _DEVICE_TARGET_STEMS)
+    ):
+        # A concrete cleanup action with a device target takes precedence over
+        # the read-only RAM-status classifier, even when both mention memory.
+        cleanup_has_code_target = (
+            _has_stem_token(user_input, _CODE_TARGET_STEMS)
+            or bool(_extract_target(user_input))
+        )
+        cleanup_intent = Intent.CLEANUP_CODE if cleanup_has_code_target else Intent.CLEAN_DEVICE
+        return {
+            "intent": cleanup_intent,
+            "target": _extract_target(user_input) if cleanup_has_code_target else "",
+            "context": "device_resource" if not cleanup_has_code_target else "file_operation",
+            "confidence": 0.97,
+            "raw": user_input,
+            "entity_type": "DEVICE" if not cleanup_has_code_target else "PROJECT",
+            "source": "explicit_device_cleanup",
+            "semantic_pattern": "EXPLICIT_DEVICE_CLEANUP",
+        }
+
     if _is_lexical_mention(user_input):
         return _lexical_mention_result(user_input)
 
