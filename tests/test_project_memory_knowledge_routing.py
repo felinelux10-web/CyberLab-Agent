@@ -11,6 +11,8 @@ from lab_v4_dev.conversation.conversation_manager import ConversationManager
 from lab_v4_dev.conversation.dialogue_memory import DialogueMemory
 from lab_v4_dev.intent.intent_parser import parse
 from lab_v4_dev.intent.intents import Intent
+from lab_v4_dev.core.orchestrator_handlers.maintenance import handle_clean_device
+import lab_v4_dev.core.cleaner as cleaner_module
 from lab_v4_dev.memory.session_state import session_route_contract, session_selector
 
 
@@ -165,6 +167,30 @@ def test_project_memory_correction_is_not_reinterpreted_as_device_ram():
     assert parsed["intent"] == Intent.PERSONAL_CHAT
     assert parsed["conversation_domain"] == "project"
     assert parsed["semantic_pattern"] == "PROJECT_MEMORY_KNOWLEDGE"
+
+
+def test_clean_device_handler_reports_termux_scope_without_claiming_android_ram(monkeypatch):
+    monkeypatch.setattr(
+        cleaner_module,
+        "run_full_clean",
+        lambda: {
+            "status": "success",
+            "before_mb": 100.0,
+            "after_mb": 101.0,
+            "freed_mb": 1.0,
+            "freed_kb": 1024.0,
+            "details": [
+                {"type": "tmp", "removed": 2, "size_kb": 1024.0},
+            ],
+        },
+    )
+
+    result = handle_clean_device(None, Intent.CLEAN_DEVICE)
+
+    assert result["status"] == "success"
+    assert result["scope"] == "termux_user_storage"
+    assert "لا يحرر RAM" in result["text"]
+    assert "التطبيقات الأخرى في Android" in result["text"]
 
 
 def test_explicit_device_cleanup_wins_over_ram_status_guard():
