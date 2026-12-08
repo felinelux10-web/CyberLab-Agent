@@ -1000,7 +1000,7 @@ def session_selector(raw: str) -> dict:
             "",
             topic_query,
         ).strip()
-        if normalize(topic_query).casefold() in {
+        if topic_query.casefold() in {
             "اخر", "آخر", "اخرى", "أخرى", "موضوع اخر", "موضوع آخر",
         }:
             topic_query = ""
