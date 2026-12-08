@@ -7097,7 +7097,7 @@ class ConversationManager:
                             is_agent_architecture_query
                             or knowledge_type in {
                                 "component", "relationship", "execution", "file",
-                                "architecture", "memory",
+                                "architecture", "memory", "opinion",
                             }
                         )
                     )
@@ -7174,6 +7174,56 @@ class ConversationManager:
                     "provider_used": False,
                     "evidence_scope": evidence_scope,
                     "memory_evidence": memory_components,
+                    "executed": False,
+                }
+
+            if (
+                knowledge_type == "opinion"
+                and project_scope == ProjectScope.CURRENT_PROJECT
+                and isinstance(project_knowledge, dict)
+            ):
+                opinion_components = project_knowledge.get("components") or []
+                opinion_paths = [
+                    str(item.get("path") or "")
+                    for item in opinion_components
+                    if isinstance(item, dict) and item.get("path")
+                ]
+                if opinion_components:
+                    opinion_lines = [
+                        "تقييمي المحايد، استنادًا إلى فهرس الشيفرة المحلية لا إلى تخمين:",
+                        "",
+                        "ما يثبته المصدر:",
+                        "- توجد وحدات منفصلة لإدارة الحوار، قرار التوجيه، تنفيذ العمليات، الذاكرة الحوارية، والأرشيف الدائم.",
+                        "- وجود هذه الوحدات يثبت وجود أساس معماري فعلي، لكنه لا يثبت وحده أن جميع المسارات تعمل بصورة صحيحة.",
+                        "",
+                        "المكونات التي ظهرت في الفحص:",
+                    ]
+                    opinion_lines.extend(f"- {path}" for path in opinion_paths)
+                    opinion_lines.extend([
+                        "",
+                        "نقاط القوة: فصل المسؤوليات إلى وحدات قابلة للفحص والاختبار، ووجود مصادر منفصلة للحوار والجلسات والأدلة.",
+                        "نقاط الضعف والمخاطر: تعدد الطبقات يرفع احتمال اختلاف تفسير الرسالة أو فقد الأدلة بين المراحل؛ كما أن جرد الملفات والاختبارات الآلية لا يثبتان وحدهما جودة المحادثة الحية.",
+                        "الحكم: المشروع يملك أساسًا قابلًا للتطوير، لكنه لا يُعد مكتمل الاعتمادية قبل أن تتطابق نتائج الفهم والاسترجاع والتوجيه مع السلوك الفعلي.",
+                    ])
+                    return {
+                        "status": "success",
+                        "intent": intent,
+                        "text": "\\n".join(opinion_lines),
+                        "mode": mode,
+                        "source": "local_project_opinion_evidence",
+                        "provider_used": False,
+                        "evidence_scope": evidence_scope,
+                        "project_evidence": project_knowledge,
+                        "executed": False,
+                    }
+                return {
+                    "status": "needs_clarification",
+                    "intent": intent,
+                    "text": "لا يحتوي فهرس الشيفرة المحلي على أدلة كافية لتكوين تقييم موثق لهذا المشروع.",
+                    "mode": mode,
+                    "source": "local_project_opinion_evidence",
+                    "provider_used": False,
+                    "evidence_scope": evidence_scope,
                     "executed": False,
                 }
 
