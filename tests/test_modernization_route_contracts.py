@@ -2,7 +2,13 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from lab_v4_dev.core.contracts import PreparedExecutionRequest, RouteDecision, ToolContract
+from lab_v4_dev.core.contracts import (
+    PreparedExecutionRequest,
+    RequestContext,
+    RouteDecision,
+    ToolContract,
+)
+from lab_v4_dev.core.orchestrator_handlers.context import HandlerContext
 from lab_v4_dev.core.orchestrator import Orchestrator
 from lab_v4_dev.intent.intents import Intent
 from lab_v4_dev.loop.event_loop import EventLoop
@@ -123,6 +129,72 @@ def test_tool_contract_is_immutable_and_explicit_about_scope():
 def test_tool_contract_rejects_invalid_security_metadata(kwargs):
     with pytest.raises((TypeError, ValueError)):
         ToolContract(**kwargs)
+
+
+def test_request_context_crosses_agent_and_handler_boundaries():
+    from types import SimpleNamespace
+
+    captured = {}
+
+    def process(_text, *, _request_context):
+        captured["request_context"] = _request_context
+        return {"status": "success", "text": "ok"}
+
+    from lab_v4_dev.core.agent import Agent
+
+    agent = object.__new__(Agent)
+    agent.loop = object()
+    agent.state = SimpleNamespace(mode="normal")
+    agent.conv_manager = SimpleNamespace(process=process)
+    agent.dialogue_memory = SimpleNamespace(
+        state=SimpleNamespace(session_id="session-1"),
+        snapshot=lambda: {"session_id": "session-1"},
+    )
+    agent.memory = None
+    agent.context = None
+    agent.session = None
+
+    result = agent.run("hello")
+
+    assert result["status"] == "success"
+    request_context = captured["request_context"]
+    assert isinstance(request_context, RequestContext)
+    assert request_context.session_id == "session-1"
+    handler_context = HandlerContext(intent="status", request_context=request_context)
+    assert handler_context.request_context is request_context
+
+
+def test_route_request_enriches_scope_with_final_route(monkeypatch):
+    from types import SimpleNamespace
+
+    import lab_v4_dev.core.orchestrator_handlers.dispatch as dispatch_module
+
+    captured = {}
+
+    def fake_dispatch(_orchestrator, _intent, **kwargs):
+        captured["request_context"] = kwargs["request_context"]
+        return {"status": "success", "executed": False}
+
+    monkeypatch.setattr(dispatch_module, "dispatch", fake_dispatch)
+    decision = RouteDecision(
+        route="L-EXEC",
+        evidence_scope="work_state",
+        intent=Intent.STATUS,
+    )
+    initial = RequestContext(request_id="turn-1")
+
+    result = dispatch_module.route_request(
+        SimpleNamespace(agent=SimpleNamespace(memory=None)),
+        Intent.STATUS,
+        "",
+        "status",
+        route_decision=decision,
+        request_context=initial,
+    )
+
+    assert result["status"] == "success"
+    assert captured["request_context"].route == "L-EXEC"
+    assert captured["request_context"].evidence_scope == "work_state"
 
 
 def test_turn_lifecycle_allows_bounded_model_tool_cycles():

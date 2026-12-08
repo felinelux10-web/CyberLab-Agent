@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from lab_v4_dev.core.contracts import FrozenList, freeze_contract_value
+from lab_v4_dev.core.contracts import FrozenList, RequestContext, freeze_contract_value
 
 
 @dataclass(frozen=True)
@@ -11,6 +11,7 @@ class HandlerContext:
     intent: Any
     target: str | None = None
     raw: str | None = None
+    request_context: RequestContext | None = None
     route_decision: Any = None
     session_selector: dict = field(default_factory=dict)
     response_attributes: dict = field(default_factory=dict)

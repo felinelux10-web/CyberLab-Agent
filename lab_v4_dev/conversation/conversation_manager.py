@@ -1354,7 +1354,14 @@ class ConversationManager:
         )
         return self._attach_route_decision(result, decision)
 
-    def process(self, user_input: str, *, _restore_context: dict | None = None) -> dict:
+    def process(
+        self,
+        user_input: str,
+        *,
+        _restore_context: dict | None = None,
+        _request_context=None,
+    ) -> dict:
+        self._active_request_context = _request_context
         control = current_turn_control()
         if control is not None and control.cancelled:
             return {
@@ -3966,6 +3973,7 @@ class ConversationManager:
                 context_transition=transition.value,
                 session_selector=selected_session,
                 route_decision=route_decision,
+                request_context=getattr(self, "_active_request_context", None),
                 ask_provider=None,
             )
             clarification = dict(clarification or {})
@@ -4446,6 +4454,7 @@ class ConversationManager:
                 context_transition=context_transition,
                 session_selector=(parsed or {}).get("session_selector"),
                 route_decision=route_decision,
+                request_context=getattr(self, "_active_request_context", None),
                 ask_provider=None,
             )
         if (
@@ -4482,6 +4491,7 @@ class ConversationManager:
                 conversation_history=chat_history,
                 context_transition=context_transition,
                 route_decision=route_decision,
+                request_context=getattr(self, "_active_request_context", None),
             )
             if not isinstance(result, dict):
                 return {

@@ -108,7 +108,7 @@ def registered_intents():
     return frozenset(HANDLER_REGISTRY)
 
 
-def dispatch(orchestrator, intent, *, target=None, raw=None, authorized_ask=None, response_attributes=None, conversation_history=None, context_transition=None, route_decision=None, session_selector=None):
+def dispatch(orchestrator, intent, *, target=None, raw=None, request_context=None, authorized_ask=None, response_attributes=None, conversation_history=None, context_transition=None, route_decision=None, session_selector=None):
     handler = HANDLER_REGISTRY.get(intent)
     if handler is None:
         return None
@@ -118,6 +118,7 @@ def dispatch(orchestrator, intent, *, target=None, raw=None, authorized_ask=None
         intent=intent,
         target=target,
         raw=raw,
+        request_context=request_context,
         route_decision=route_decision,
         session_selector=dict(session_selector or {}),
         response_attributes=dict(response_attributes or {}),
@@ -170,6 +171,7 @@ def route_request(
     context_transition: str | None = None,
     session_selector: dict | None = None,
     route_decision=None,
+    request_context=None,
     ask_provider=None,
 ) -> dict:
     if not isinstance(route_decision, RouteDecision):
@@ -211,6 +213,13 @@ def route_request(
     # Dispatch is also a public ownership boundary: callers must not be able
     # to bypass the evidence-scope checks enforced by Orchestrator.handle.
     evidence_scope = str(route_decision.evidence_scope or "none")
+    if request_context is not None:
+        from dataclasses import replace
+        request_context = replace(
+            request_context,
+            route=route_decision.route,
+            evidence_scope=evidence_scope,
+        )
     if route_decision.route == "L-EXEC" and evidence_scope != "work_state":
         return {
             "status": "denied", "intent": intent,
@@ -345,7 +354,8 @@ def route_request(
 
     # Registered handlers run only after the response-cache gate.
     _handled = dispatch(
-        orchestrator, intent, target=target, raw=raw, authorized_ask=authorized_ask,
+        orchestrator, intent, target=target, raw=raw,
+        request_context=request_context, authorized_ask=authorized_ask,
         route_decision=route_decision, session_selector=session_selector,
         response_attributes=response_attributes,
         conversation_history=conversation_history,

@@ -178,6 +178,7 @@ class Orchestrator:
         conversation_history: list | None = None,
         context_transition: str | None = None,
         route_decision=None,
+        request_context=None,
     ) -> dict:
         request = Request.from_input(request)
         raw_request = request.raw_text
@@ -392,6 +393,7 @@ class Orchestrator:
             context_transition=context_transition,
             session_selector=parsed.get("session_selector"),
             route_decision=route_decision,
+            request_context=request_context,
             ask_provider=lambda *args, **kwargs: self._authorized_provider_ask(
                 route_decision, *args, **kwargs
             ),
@@ -446,4 +448,3 @@ class Orchestrator:
             "intents": intents,
             "statuses": statuses,
         }
-

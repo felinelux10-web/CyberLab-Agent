@@ -340,7 +340,24 @@ class Agent:
         )
         try:
             with activate_turn_control(control):
-                result = self.conv_manager.process(request.raw_text)
+                request_context = RequestContext(
+                    request_id=turn.request_id,
+                    source=request.source,
+                    session_id=str(
+                        getattr(getattr(self.dialogue_memory, "state", None), "session_id", "")
+                        or ""
+                    ).strip() or None,
+                )
+                process = self.conv_manager.process
+                try:
+                    import inspect
+                    accepts_scope = "_request_context" in inspect.signature(process).parameters
+                except (TypeError, ValueError):
+                    accepts_scope = False
+                result = (
+                    process(request.raw_text, _request_context=request_context)
+                    if accepts_scope else process(request.raw_text)
+                )
         except KeyboardInterrupt:
             # A user interrupt is a terminal cancellation, not a successful turn.
             control.cancel()
