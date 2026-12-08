@@ -7135,6 +7135,48 @@ class ConversationManager:
                             "ولا تستبدلها بوصف عام."
                         ),
                     }
+            if (
+                knowledge_type == "memory"
+                and project_scope == ProjectScope.CURRENT_PROJECT
+                and isinstance(project_knowledge, dict)
+            ):
+                memory_components = project_knowledge.get("components") or []
+                memory_lines = [
+                    "وفق فحص الشيفرة المحلية، هذه مكونات الذاكرة التي أمكن إثباتها:",
+                    f"نوع السؤال: {project_knowledge.get('memory_focus') or 'architecture'}",
+                ]
+                if memory_components:
+                    for component in memory_components:
+                        path = str(component.get("path") or "").strip()
+                        if not path:
+                            continue
+                        memory_lines.append(f"- {path}")
+                        classes = component.get("classes") or []
+                        functions = component.get("functions") or []
+                        if classes:
+                            memory_lines.append("  الأصناف: " + "، ".join(map(str, classes[:6])))
+                        if functions:
+                            memory_lines.append("  الدوال: " + "، ".join(map(str, functions[:10])))
+                    memory_status = "success"
+                    memory_text = "\\n".join(memory_lines)
+                else:
+                    memory_status = "needs_clarification"
+                    memory_text = (
+                        "لم يُرجع فهرس الشيفرة المحلي ملفات ذاكرة مطابقة لهذا السؤال. "
+                        "لن أستبدل ذلك بشرح عن RAM أو الحاويات أو أسماء مكونات غير مثبتة."
+                    )
+                return {
+                    "status": memory_status,
+                    "intent": intent,
+                    "text": memory_text,
+                    "mode": mode,
+                    "source": "local_project_memory_evidence",
+                    "provider_used": False,
+                    "evidence_scope": evidence_scope,
+                    "memory_evidence": memory_components,
+                    "executed": False,
+                }
+
             project_capability_scope = any(
                 marker in normalize_text(user_question or text)
                 for marker in (
