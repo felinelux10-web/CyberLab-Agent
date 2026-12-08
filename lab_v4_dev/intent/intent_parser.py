@@ -919,6 +919,30 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
     if _is_lexical_mention(user_input):
         return _lexical_mention_result(user_input)
 
+    # A neutral opinion about the active project is a project-knowledge
+    # request, not a generic AI discussion and not a provider-only chat turn.
+    normalized_project_opinion = normalize(user_input).casefold()
+    project_opinion_markers = (
+        "كيف ترى هذا المشروع", "كيف ترى المشروع", "كيف تنظر الى هذا المشروع",
+        "ما رايك في هذا المشروع", "ما رأيك في هذا المشروع",
+        "رايك الخاص بكل حياديه", "رأيك الخاص بكل حيادية",
+        "تقييمك لهذا المشروع", "كيف تقيم هذا المشروع",
+    )
+    if any(marker in normalized_project_opinion for marker in project_opinion_markers):
+        return {
+            "intent": Intent.PERSONAL_CHAT,
+            "target": "المشروع الحالي",
+            "context": "project_level",
+            "confidence": 0.95,
+            "raw": user_input,
+            "entity_type": "PROJECT",
+            "source": "project_opinion_semantics",
+            "semantic_pattern": "PROJECT_OPINION_QUERY",
+            "conversation_domain": "project",
+            "conversation_act": "CASUAL_DISCUSSION",
+            "conversation_confidence": 0.95,
+        }
+
     # Explicit discussion of AI agents in general must not be hijacked by
     # agent-self capability keywords in the dictionary/NLU fallback layers.
     # This guard belongs before _agent_self_result and all broad matchers.
