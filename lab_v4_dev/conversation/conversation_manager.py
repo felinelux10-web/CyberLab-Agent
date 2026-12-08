@@ -377,11 +377,16 @@ class ConversationManager:
             evidence_scope = "saved_session"
         elif (
             route == "L-SESSION"
-            and selector_kind in {"collection", "list"}
-            and requested_output == "report"
+            and (
+                selector_kind == "search"
+                or (
+                    selector_kind in {"collection", "list"}
+                    and requested_output == "report"
+                )
+            )
         ):
-            # A collection report reads the saved-session index and detail
-            # records as a collection, not one selected saved session.
+            # A collection report or unresolved topic search reads the saved
+            # session index as a collection, not an unselected live dialogue.
             evidence_scope = "saved_sessions"
         elif route == "L-LIVE" and response_attributes.get("user_memory_query"):
             evidence_scope = "user_memory"
