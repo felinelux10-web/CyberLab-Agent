@@ -90,6 +90,14 @@ def test_named_topic_recall_selects_saved_dialogue_search():
     )["output_kind"] == "summary"
 
 
+def test_unnamed_interrupted_topic_does_not_become_search_for_last_topic():
+    selected = session_selector(
+        "استرجع النقاش الذي انقطع عندما انتقلنا إلى موضوع آخر، ثم واصل من آخر نقطة توقفنا عندها، دون أن أذكر اسم الموضوع أو ألخص ما قيل."
+    )
+
+    assert selected["kind"] == "none"
+
+
 def test_named_topic_recall_reaches_saved_session_owner(monkeypatch):
     calls = []
     orchestrator = SimpleNamespace(
