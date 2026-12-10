@@ -86,9 +86,9 @@ _FACTS = (
     ),
     (
         "أسئلة هوية الوكيل وقدراته وبنيته ومسار الرسالة وحدوده لها AGENT_* intents "
-        "canonical غير تنفيذية. يرفق ConversationManager حقائق هذا الملخص في "
-        "system prompt ثم يطلب من Gateway صياغة الرد؛ لا يرسل هذه الأسئلة إلى "
-        "Orchestrator كعمليات.",
+        "canonical غير تنفيذية. يجيب ConversationManager عن هذه الأسئلة محليًا "
+        "من سجل الحقائق المرتبط بالمصدر، ولا يرسلها إلى Gateway أو Orchestrator. "
+        "أما الحوار الحر غير المحدد فيمكن أن يمر عبر LLM Gateway ومزود خارجي.",
         (
             "lab_v4_dev/intent/intents.py",
             "lab_v4_dev/intent/intent_parser.py",
