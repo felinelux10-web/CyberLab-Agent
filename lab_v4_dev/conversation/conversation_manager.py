@@ -3962,8 +3962,7 @@ class ConversationManager:
             # explicitly independent technical explanation back into social chat.
             recovery_is_dialogue = False
             if independent_project_topic:
-                candidate = dict(candidate or {})
-                candidate.update({
+                project_declaration = {
                     "intent": Intent.PERSONAL_CHAT,
                     "target": independent_project_topic,
                     "entity_type": "PROJECT",
@@ -3973,7 +3972,11 @@ class ConversationManager:
                     "response_attributes": {},
                     "semantic_pattern": "EXPLICIT_INDEPENDENT_PROJECT_DECLARATION",
                     "source": "explicit_independent_project",
-                })
+                }
+                candidate = dict(candidate or {})
+                candidate.update(project_declaration)
+                parsed = dict(parsed or {})
+                parsed.update(project_declaration)
                 transition = ContextTransition.NEW_INDEPENDENT
                 chat_history = []
                 context_entity = None
