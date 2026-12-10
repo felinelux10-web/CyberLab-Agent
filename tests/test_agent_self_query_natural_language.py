@@ -159,23 +159,17 @@ def test_conversation_manager_routes_agent_self_to_grounded_chat(
 
     assert result["status"] == "success"
     assert result["intent"] == expected
-    assert result["source"] == "llm"
-    assert result["text"] == "رد حواري اختباري مؤسس على المصادر."
+    assert result["source"] == "local_agent_self_knowledge"
+    assert result["provider_used"] is False
     assert result["executed"] is False
     assert result["semantic_request"]["action_type"] == "none"
     assert orchestrator.calls == []
-    assert len(gateway_calls) == 1
-    system = gateway_calls[0][1]["system"]
-    assert "حقائق الوكيل المناسبة للسؤال" in system
-    assert "ميّز بين CyberLab Agent والمزوّد" in system
-    assert "trace خاص بها" in system
+    assert gateway_calls == []
+    assert result["text"].strip()
     if expected in {Intent.AGENT_IDENTITY, Intent.AGENT_CAPABILITIES}:
-        assert "جملتين أو ثلاث" in system
-        assert "لا تسرد بنية المشروع" in system
-        assert "lab_v4_dev/intent/intents.py" not in system
+        assert "CyberLab Agent" in result["text"]
     else:
-        assert "مصادر الشفرة:" in system
-        assert "lab_v4_dev/intent/intents.py" in system
+        assert "مصادر الشفرة:" in result["text"]
 
 
 @pytest.mark.parametrize(("text", "expected"), PROJECT_NEGATIVE_CASES)
