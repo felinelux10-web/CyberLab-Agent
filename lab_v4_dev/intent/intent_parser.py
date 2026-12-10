@@ -482,8 +482,11 @@ _AGENT_ACT_INTENTS = {
 }
 
 
-def _agent_self_result(user_input: str) -> dict | None:
-    signal = classify_agent_self_query(user_input)
+def _agent_self_result(
+    user_input: str,
+    signal: dict | None = None,
+) -> dict | None:
+    signal = signal or classify_agent_self_query(user_input)
     if not signal:
         return None
     intent = _AGENT_ACT_INTENTS.get(signal.get("conversation_act"))
@@ -1690,8 +1693,41 @@ def parse(user_input, *, context_entity: dict | None = None):
 
     # Explicit questions about the live dialogue context and answer sources
     # must be classified before broad history/social rules can downgrade them.
+    raw_question = user_input.casefold()
+    explicit_context_source_question = (
+        (
+            any(marker in raw_question for marker in (
+                "هل تحتاج إلى استرجاع جلسة محفوظة",
+                "هل تحتاج الى استرجاع جلسة محفوظة",
+                "هل تحتاج إلى استرجاع جلسه محفوظة",
+                "هل تحتاج الى استرجاع جلسه محفوظة",
+            ))
+            and any(marker in raw_question for marker in (
+                "سياق المحادثة الحالية", "سياق المحادثه الحالي",
+                "أسئلتي السابقة", "اسئلتي السابقه",
+                "مصدر كل معلومة", "مصدر كل معلومه",
+            ))
+        )
+        or (
+            any(marker in raw_question for marker in (
+                "عندما تجيبني", "عندما تجيب", "من يرد علي",
+            ))
+            and any(marker in raw_question for marker in (
+                "ذاكرتك المحلية", "ذاكرتك المحليه",
+                "معرفة المشروع", "معرفه المشروع",
+            ))
+            and "مزود خارجي" in raw_question
+        )
+    )
     context_source_signal = classify_agent_self_query(user_input)
-    if (
+    if explicit_context_source_question:
+        context_source_signal = context_source_signal or {
+            "conversation_act": "AGENT_LIMITS_QUERY",
+            "confidence": 0.99,
+            "response_attributes": {"agent_context_source_question": True},
+        }
+        legacy = _agent_self_result(user_input, context_source_signal)
+    elif (
         context_source_signal
         and bool(
             (context_source_signal.get("response_attributes") or {}).get(
