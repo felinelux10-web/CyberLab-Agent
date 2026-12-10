@@ -118,8 +118,10 @@ _RETURN_MARKERS = {"ارجع", "نرجع", "عوده", "رجوع", "الرئيس
 _QUESTION_MARKERS = {"هل", "ما", "ماذا", "كيف", "من", "مين", "ايش", "شو", "بماذا"}
 _WORKING_MARKERS = {"يعمل", "تعمل", "يشتغل", "تشتغل", "works", "working"}
 _PROJECT_MARKERS = {
+    # This is a descriptive domain signal, never proof of project ownership.
+    # Agent identity is classified independently as agent_self.
     "مشروع", "ملف", "مجلد", "كود", "الكود", "برمجه", "وحده", "مكون",
-    "داله", "سطر", "تصميم", "معماريه", "بنيه", "وكيل", "cyberlab",
+    "داله", "سطر", "تصميم", "معماريه", "بنيه", "cyberlab",
     "orchestrator", "gateway", "python", "javascript",
 }
 _TECHNICAL_MARKERS = {

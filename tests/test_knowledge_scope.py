@@ -18,7 +18,10 @@ def _retriever():
 
 
 def test_scope_resolution_requires_evidence_for_current_project():
-    assert resolve_project_scope("من أنت؟") == ProjectScope.CURRENT_PROJECT
+    assert resolve_project_scope("من أنت؟") == ProjectScope.UNKNOWN
+    assert resolve_project_scope("أريد أن أعرف هويتك ووظيفتك في هذا المشروع") == ProjectScope.UNKNOWN
+    assert resolve_project_scope("مشروع مستقل لإدارة المهام اليومية") == ProjectScope.EXTERNAL_PROJECT
+    assert resolve_project_scope("مشروع جديد لإدارة المهام") == ProjectScope.EXTERNAL_PROJECT
     assert resolve_project_scope("كيف يعمل ConversationManager في مشروعك؟") == ProjectScope.CURRENT_PROJECT
     assert resolve_project_scope("أي مشروع غير مشروعنا") == ProjectScope.EXTERNAL_PROJECT
     assert resolve_project_scope("تحدث عن أي مشروع آخر") == ProjectScope.EXTERNAL_PROJECT
@@ -111,3 +114,13 @@ def test_authorized_project_context_resolves_ambiguous_architecture_without_scop
     assert external["project_scope"] == ProjectScope.EXTERNAL_PROJECT
     assert external["current_project_knowledge"] is False
     assert "layers" not in external
+
+
+
+def test_project_intent_alone_does_not_authorize_current_project():
+    assert resolve_project_scope("حلل المشروع", intent="project_scan") == ProjectScope.UNKNOWN
+
+
+def test_named_current_project_markers_still_authorize_current_snapshot():
+    assert resolve_project_scope("ما هي طبقات مشروع CyberLab Agent؟") == ProjectScope.CURRENT_PROJECT
+    assert resolve_project_scope("ما حالة المشروع الحالي؟") == ProjectScope.CURRENT_PROJECT

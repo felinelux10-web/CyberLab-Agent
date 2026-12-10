@@ -7047,34 +7047,60 @@ class ConversationManager:
                 and not explicitly_general_scope
                 else None
             )
+            context_domain = str(
+                (parsed or {}).get("conversation_domain") or ""
+            ).casefold()
+            is_agent_self_request = (
+                intent in _AGENT_SELF_INTENTS or context_domain == "agent_self"
+            )
             scope_question = " ".join(
                 part for part in (
                     str(user_question or text),
                     str((parsed or {}).get("target") or ""),
                 ) if part
             )
+            # Agent-self questions own their response even when their wording
+            # mentions "this project" or the CyberLab name. Project retrieval
+            # must not run as a competing evidence owner for these turns.
             project_scope = (
                 "general"
-                if compound_request or explicitly_general_scope
+                if compound_request or explicitly_general_scope or is_agent_self_request
                 else resolve_project_scope(scope_question, intent=intent)
             )
             authorized_project_context = False
-            context_domain = str(
-                (parsed or {}).get("conversation_domain") or ""
-            ).casefold()
-            # A project branch is explicit authorization to resolve an
-            # otherwise ambiguous follow-up against this project. It cannot
-            # override a question explicitly scoped as generic, external, or
-            # historical, nor a compound/general conversation.
+
+            active_context = None
+            if self.dialogue_memory:
+                get_active_context = getattr(
+                    self.dialogue_memory, "active_context_entity", None
+                )
+                if callable(get_active_context):
+                    active_context = get_active_context()
+            active_entity = (
+                str(active_context.get("entity") or "").casefold().strip()
+                if isinstance(active_context, dict) else ""
+            )
+            active_entity = active_entity.replace("_", " ").replace("-", " ")
+            active_entity_type = (
+                str(active_context.get("entity_type") or "").upper()
+                if isinstance(active_context, dict) else ""
+            )
+            active_context_is_current_project = (
+                active_entity_type == "PROJECT"
+                and active_entity in {"cyberlab", "cyberlab agent"}
+            )
+
+            # An ambiguous project follow-up may inherit ownership only from
+            # an explicitly named CyberLab project branch. A generic
+            # conversation_domain="project" is descriptive metadata, not
+            # authorization to read this repository's private snapshot.
             if (
-                not compound_request
+                not is_agent_self_request
+                and not compound_request
                 and not explicitly_general_scope
                 and context_domain == "project"
-                and project_scope not in {
-                    ProjectScope.EXTERNAL_PROJECT,
-                    ProjectScope.GENERIC_PROJECT,
-                    ProjectScope.HISTORICAL_PROJECT,
-                }
+                and active_context_is_current_project
+                and project_scope == ProjectScope.UNKNOWN
             ):
                 project_scope = ProjectScope.CURRENT_PROJECT
                 authorized_project_context = True
@@ -7092,7 +7118,8 @@ class ConversationManager:
                 Intent.AGENT_LIMITS,
             }
             if (
-                not compound_request
+                not is_agent_self_request
+                and not compound_request
                 and user_question
                 and (
                     (
@@ -7116,6 +7143,7 @@ class ConversationManager:
                 try:
                     authorize_agent_snapshot = (
                         is_agent_architecture_query
+                        and not is_agent_self_request
                         and not explicitly_general_scope
                         and project_scope != ProjectScope.CURRENT_PROJECT
                     )

@@ -72,8 +72,11 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
     external_markers = (
         "غير مشروعنا", "مشروع اخر", "مشروع آخر", "مشروع خارجي",
         "مشروع خارج", "مشاريع خارجية", "المشاريع الخارجية",
-        "مشروعات خارجية", "خارج cyberlab", "المشروع الموجود عندي",
-        "مشروع في الفضاء", "مشروع خارج الكرة", "مشروع وهمي", "مشروع عالمي",
+        "مشروعات خارجية", "مشروع مستقل", "مشروعي المستقل",
+        "مشروع جديد", "مشروعي الجديد", "مشروع إدارة المهام",
+        "مشروع ادارة المهام", "إدارة المهام اليومية", "ادارة المهام اليومية",
+        "خارج cyberlab", "المشروع الموجود عندي", "مشروع في الفضاء",
+        "مشروع خارج الكرة", "مشروع وهمي", "مشروع عالمي",
         "external project", "another project", "outside cyberlab",
     )
     generic_markers = (
@@ -85,11 +88,10 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
         "كيف تعمل على مشروع بشكل صحيح",
     )
     current_markers = (
-        "cyberlab", "cyberlab-agent", "cyberlab agent", "مشروعنا",
-        "مشروعك", "في مشروعك", "مشروعنا الحالي", "الوكيل",
-        "conversationmanager", "conversation_manager", "intentparser",
-        "intent_parser", "orchestrator", "eventloop", "event_loop", "run.py",
-        "من أنت", "من انت", "هويتك", "بنيتك", "كيف تعالج رسالتي",
+        "cyberlab", "cyberlab-agent", "cyberlab agent", "مشروعنا الحالي",
+        "المشروع الحالي", "conversationmanager", "conversation_manager",
+        "intentparser", "intent_parser", "orchestrator", "eventloop",
+        "event_loop", "run.py", "كيف تعالج رسالتي",
         "كيف تنتقل الطلبات داخل",
     )
 
@@ -111,8 +113,9 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
         return ProjectScope.CURRENT_PROJECT
     if extract_file_paths(q):
         return ProjectScope.CURRENT_PROJECT
-    if str(getattr(intent, "value", intent) or "") in project_intents:
-        return ProjectScope.CURRENT_PROJECT
+    # An operational project intent describes the requested action, not
+    # ownership of the project. Only explicit current-project evidence above
+    # may authorize the current repository snapshot.
     return ProjectScope.UNKNOWN
 
 
