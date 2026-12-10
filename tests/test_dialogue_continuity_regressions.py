@@ -115,7 +115,7 @@ def test_same_dialogue_continuation_does_not_become_work_resume_clarification(mo
     assert "استكمال الحوار السابق أم استكمال العمل" not in continued.get("text", "")
     assert len(calls) == 1
     assert "ماذا تستطيع فعله؟" in calls[-1][0]
-    assert "CyberLab Agent" in calls[-1][0]
+    assert "أساعد في الحوار" in calls[-1][0]
     assert orchestrator.calls == []
 
 
