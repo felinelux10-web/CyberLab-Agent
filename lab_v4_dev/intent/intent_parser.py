@@ -1721,10 +1721,12 @@ def parse(user_input, *, context_entity: dict | None = None):
     )
     context_source_signal = classify_agent_self_query(user_input)
     if explicit_context_source_question:
-        context_source_signal = context_source_signal or {
-            "conversation_act": "AGENT_LIMITS_QUERY",
-            "confidence": 0.99,
-            "response_attributes": {"agent_context_source_question": True},
+        context_source_signal = dict(context_source_signal or {})
+        context_source_signal["conversation_act"] = "AGENT_LIMITS_QUERY"
+        context_source_signal["confidence"] = 0.99
+        context_source_signal["response_attributes"] = {
+            **dict(context_source_signal.get("response_attributes") or {}),
+            "agent_context_source_question": True,
         }
         legacy = _agent_self_result(user_input, context_source_signal)
     elif (
