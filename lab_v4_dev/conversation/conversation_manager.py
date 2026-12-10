@@ -3862,7 +3862,8 @@ class ConversationManager:
             str(getattr(parsed.get("intent"), "value", parsed.get("intent")) or "").casefold()
                 == "propose_solution"
             and any(marker in normalized_roadmap_request for marker in (
-                "خارطه عمل", "خطه عمل", "خارطه طريق", "roadmap",
+                "خارطه عمل", "خارطة عمل", "خطه عمل", "خطة عمل",
+                "خارطه طريق", "خارطة طريق", "roadmap",
                 "خطة للمشروع", "خطه للمشروع",
             ))
         ):
