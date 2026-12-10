@@ -176,6 +176,28 @@ def test_topic_suggestion_uses_local_social_composer():
     assert "1." in result["text"]
 
 
+def test_start_after_local_topic_suggestions_stays_in_local_dialogue():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    history = [{
+        "role": "assistant",
+        "content": (
+            "إليك بعض الموضوعات المثيرة للنقاش: 1. التقنية والإبداع. "
+            "اختر موضوعًا منها لنناقشه."
+        ),
+    }]
+
+    result = manager._local_social_answer(
+        "هيا نبدا اذن",
+        {"conversation_act": "CONVERSATION_CONTINUATION"},
+        history=history,
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_social"
+    assert result["local_strategy"] == "await_topic_selection"
+    assert "اختر الموضوع" in result["text"]
+
+
 def test_proposal_for_named_project_is_dialogue_not_tool_execution():
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     decision = manager.finalize_route(
