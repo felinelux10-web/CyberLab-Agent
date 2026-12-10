@@ -179,6 +179,21 @@ def test_local_programming_capability_does_not_claim_a_local_language_model():
     assert "مناقشة برمجية مفتوحة" in result["text"]
 
 
+def test_local_only_topic_suggestion_lists_only_locally_supported_topics():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    result = manager._local_social_answer(
+        "لكن يجب أن نتحدث في مواضيع تستطيع الرد عليها محلي فقط، ماذا تقترح أنت؟",
+        {"conversation_act": "SOCIAL_FOLLOW_UP"},
+        history=[],
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_social"
+    assert result["local_strategy"] == "local_only_topic_suggestions"
+    assert "ذاكرة الحوار والجلسات" in result["text"]
+    assert "لا يوجد نموذج لغوي محلي مطبق" in result["text"]
+
+
 def test_local_only_preference_is_acknowledged_without_gateway():
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     result = manager._local_social_answer(
