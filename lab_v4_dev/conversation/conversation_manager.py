@@ -4819,6 +4819,7 @@ class ConversationManager:
     def _explicit_independent_project_topic(cls, text: str) -> str | None:
         """Extract the owner label from an explicit independent-project declaration."""
         normalized = cls._normalize_transition_text(text)
+        normalized = re.sub(r"[\u064b-\u065f\u0670]", "", normalized)
         if not any(marker in normalized for marker in (
             "مشروع مستقل", "مشروعي المستقل", "مشروع جديد", "مشروعي الجديد",
         )):
