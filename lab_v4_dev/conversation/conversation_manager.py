@@ -7809,8 +7809,10 @@ class ConversationManager:
             route_decision = (parsed or {}).get("route_decision")
             if (
                 self._local_only_dialogue
-                and route_decision is not None
-                and not bool(getattr(route_decision, "provider_allowed", False))
+                and (
+                    route_decision is None
+                    or not bool(getattr(route_decision, "provider_allowed", False))
+                )
             ):
                 local_only_result = self._local_only_response(
                     intent,
