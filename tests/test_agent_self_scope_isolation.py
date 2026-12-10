@@ -175,7 +175,7 @@ def test_local_programming_capability_does_not_claim_a_local_language_model():
 
     assert result["source"] == "local_agent_self_knowledge"
     assert result["provider_used"] is False
-    assert "لا يوجد نموذج لغوي محلي مطبق" in result["text"]
+    assert "لا يحتوي على نموذج محلي مطبق" in result["text"]
     assert "مناقشة برمجية مفتوحة" in result["text"]
 
 
