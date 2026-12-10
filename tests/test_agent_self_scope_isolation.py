@@ -52,6 +52,35 @@ def test_agent_self_request_never_invokes_project_retrieval(monkeypatch):
     assert "CyberLab Agent" in result["text"]
 
 
+def test_live_local_only_project_flow_never_calls_gateway(monkeypatch):
+    monkeypatch.setattr(manager_module, "detect_mode", lambda _text: "CHAT")
+
+    def forbidden_gateway(*_args, **_kwargs):
+        raise AssertionError("local-only dialogue must not call the provider")
+
+    monkeypatch.setattr(manager_module, "gateway_ask", forbidden_gateway)
+    memory = DialogueMemory(ContextStore())
+    manager = ConversationManager(_NoopOrchestrator(), memory)
+
+    local_mode = manager.process("لنتحدث محلي اذن")
+    project_opening = manager.process(
+        "أريد أن أعمل على مشروع مستقل جديد لإدارة المهام اليومية، "
+        "وليس جزءاً من CyberLab Agent."
+    )
+    active = memory.active_context_entity()
+    roadmap = manager.process(
+        "اقترح لي خارطة عمل عملية لهذا المشروع، من تحليل المتطلبات إلى التصميم والتنفيذ والاختبار."
+    )
+
+    assert manager._local_only_dialogue is True
+    assert local_mode["source"] == "local_social"
+    assert project_opening["source"] == "local_social"
+    assert active["entity"] == "مشروع ادارة المهام اليومية"
+    assert active["entity_type"] == "PROJECT"
+    assert roadmap["source"] == "local_only_template"
+    assert roadmap["provider_used"] is False
+
+
 def test_local_only_preference_is_session_scoped_and_can_be_explicitly_disabled():
     assert ConversationManager._local_only_preference_action("لنتحدث محلي اذن") == "enable"
     assert ConversationManager._local_only_preference_action(
