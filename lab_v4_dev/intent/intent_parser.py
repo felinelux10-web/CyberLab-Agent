@@ -1705,7 +1705,9 @@ def parse(user_input, *, context_entity: dict | None = None):
     # by an earlier parser path even when the utterance is about the field.
     if (
         is_general_ai_discussion(user_input)
-        and legacy.get("source") != "agent_self_semantics"
+        and not bool(
+            (legacy.get("response_attributes") or {}).get("agent_context_source_question")
+        )
         and legacy.get("intent") in {
             Intent.AGENT_IDENTITY,
             Intent.AGENT_CAPABILITIES,
@@ -1747,7 +1749,9 @@ def parse(user_input, *, context_entity: dict | None = None):
     if (
         signal_act in {"CONVERSATION_HISTORY_QUERY", "CONVERSATION_CONTINUATION", "TOPIC_RETURN"}
         and legacy.get("semantic_pattern") != "EXPLICIT_ABOUT_SUBJECT"
-        and legacy.get("source") != "agent_self_semantics"
+        and not bool(
+            (legacy.get("response_attributes") or {}).get("agent_context_source_question")
+        )
     ):
         legacy["intent"] = Intent.PERSONAL_CHAT
         legacy["conversation_domain"] = signal.get("conversation_domain", "general")
