@@ -237,10 +237,10 @@ class ConversationManager:
         elif intent_value in {"propose_solution", "plan"} and str(parsed.get("target") or "").strip():
             # Only explicitly conversational roadmaps use the live dialogue route.
             # Targeted technical proposals remain orchestrator-owned actions.
-            if domain == "execution":
-                route = "L-EXEC"
-            elif response_attributes.get("dialogue_proposal"):
+            if response_attributes.get("dialogue_proposal"):
                 route = "L-LIVE"
+            elif domain == "execution":
+                route = "L-EXEC"
             else:
                 route = "P-TOOL"
         elif intent_value == "lab_plan" and str(parsed.get("target") or "").strip():
@@ -4978,7 +4978,7 @@ class ConversationManager:
             return None
         match = re.search(
             r"مشروع(?:ي)?\s+(?:(?:مستقل|مستقله)\s+)?"
-            r"(?:(?:جديد|جديده)\s*)?(?:ل|في|حول|بشأن)\s+(.+)$",
+            r"(?:(?:جديد|جديده)\s*)?(?:ل|في|حول|بشأن)\s*(.+)$",
             normalized,
         )
         subject = str(match.group(1) or "").strip() if match else ""
