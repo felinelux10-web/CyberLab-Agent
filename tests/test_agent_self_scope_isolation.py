@@ -94,7 +94,7 @@ def test_local_only_roadmap_uses_bounded_template_without_provider():
     assert result["source"] == "local_only_template"
     assert result["provider_used"] is False
     assert "المتطلبات" in result["text"]
-    assert "ليست تحليلًا مخصصًا" in result["text"]
+    assert "ليس تحليلًا مخصصًا" in result["text"]
 
 
 def test_local_programming_capability_does_not_claim_a_local_language_model():
