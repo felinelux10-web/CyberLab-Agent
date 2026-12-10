@@ -3,7 +3,10 @@ from lab_v4_dev.conversation.conversation_manager import ConversationManager
 from lab_v4_dev.conversation.dialogue_memory import DialogueMemory
 from lab_v4_dev.context.context_store import ContextStore
 from lab_v4_dev.core.contracts import RouteDecision
+from lab_v4_dev.conversation.semantic_contract import ContextTransition
+from lab_v4_dev.intent.intent_parser import parse
 from lab_v4_dev.intent.intents import Intent
+from lab_v4_dev.memory.session_state import session_selector
 
 
 class _NoopOrchestrator:
@@ -16,15 +19,10 @@ def test_agent_self_request_never_invokes_project_retrieval(monkeypatch):
         raise AssertionError("agent-self questions must not invoke project retrieval")
 
     monkeypatch.setattr(manager_module, "retrieve_for_question", forbidden_retrieval)
-    monkeypatch.setattr(
-        manager_module,
-        "gateway_ask",
-        lambda *_args, **_kwargs: {
-            "status": "success",
-            "text": "أنا وكيل CyberLab Agent وأجيب عن الأسئلة ضمن حدود السياق والأدلة.",
-            "provider_used": "offline-test",
-        },
-    )
+    def forbidden_gateway(*_args, **_kwargs):
+        raise AssertionError("agent-self questions must not invoke the external gateway")
+
+    monkeypatch.setattr(manager_module, "gateway_ask", forbidden_gateway)
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     question = (
         "أريد أن أعرف من أنت وما وظيفتك في هذا المشروع، "
@@ -40,7 +38,7 @@ def test_agent_self_request_never_invokes_project_retrieval(monkeypatch):
             route="L-FACT",
             intent=Intent.AGENT_CAPABILITIES,
             evidence_scope="project_state",
-            provider_allowed=True,
+            provider_allowed=False,
         ),
     }
 
@@ -49,7 +47,111 @@ def test_agent_self_request_never_invokes_project_retrieval(monkeypatch):
     )
 
     assert result["status"] == "success"
-    assert result["source"] == "llm"
+    assert result["source"] == "local_agent_self_knowledge"
+    assert result["provider_used"] is False
+    assert "CyberLab Agent" in result["text"]
+
+
+def test_finalize_route_denies_provider_for_agent_self_intents():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    decision = manager.finalize_route(
+        parsed={
+            "intent": Intent.AGENT_IDENTITY,
+            "target": "",
+            "conversation_domain": "agent_self",
+            "conversation_act": "ASSISTANT_IDENTITY_QUERY",
+            "response_attributes": {},
+        },
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "L-FACT"
+    assert decision.provider_allowed is False
+
+
+def test_context_source_question_is_not_a_saved_session_restore():
+    question = (
+        "هل تحتاج إلى استرجاع جلسة محفوظة حتى تجيب عن أسئلتي السابقة، "
+        "أم أن سياق المحادثة الحالية يكفي؟ وضح مصدر كل معلومة."
+    )
+    parsed = parse(question)
+
+    assert parsed["intent"] == Intent.AGENT_LIMITS
+    assert parsed["conversation_domain"] == "agent_self"
+    assert session_selector(question)["kind"] == "none"
+
+
+def test_prior_cyberlab_investigation_selects_saved_dialogue_search():
+    selected = session_selector(
+        "الآن نعود إلى CyberLab Agent. أريد استكمال التحقيق السابق "
+        "في أخطاء المحادثة والذاكرة والتوجيه."
+    )
+
+    assert selected["kind"] == "search"
+    assert "CyberLab Agent" in selected["query"]
+
+
+def test_independent_project_declaration_extracts_a_distinct_owner():
+    topic = ConversationManager._explicit_independent_project_topic(
+        "أريد أن أعمل على مشروع مستقل جديد لإدارة المهام اليومية، "
+        "وليس جزءاً من CyberLab Agent."
+    )
+
+    assert topic is not None
+    assert "إدارة المهام اليومية" in topic
+    assert "CyberLab" not in topic
+
+
+def test_independent_project_opening_is_answered_locally():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    result = manager._local_social_answer(
+        "أريد أن أعمل على مشروع مستقل جديد لإدارة المهام اليومية.",
+        {
+            "source": "explicit_independent_project",
+            "target": "مشروع إدارة المهام اليومية",
+        },
+        history=[],
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_social"
+    assert result["local_strategy"] == "independent_project_opening"
+    assert "CyberLab Agent" in result["text"]
+
+
+def test_topic_suggestion_uses_local_social_composer():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    result = manager._local_social_answer(
+        "حسنا اذن ماذا تقترح",
+        {"conversation_act": "SOCIAL_FOLLOW_UP"},
+        history=[],
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_social"
+    assert "1." in result["text"]
+
+
+def test_proposal_for_named_project_is_dialogue_not_tool_execution():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    decision = manager.finalize_route(
+        parsed={
+            "intent": Intent.PROPOSE_SOLUTION,
+            "target": "مشروع إدارة المهام اليومية",
+            "conversation_domain": "project",
+            "conversation_act": "NONE",
+            "response_attributes": {},
+        },
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "L-LIVE"
 
 
 def test_ambiguous_project_domain_does_not_override_independent_project_owner(monkeypatch):
