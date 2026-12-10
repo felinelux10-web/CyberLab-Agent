@@ -1083,11 +1083,25 @@ class ConversationManager:
         """Answer bounded agent-self questions from the local source manifest."""
         value = str(getattr(intent, "value", intent) or "").casefold()
         normalized = normalize_text(str(question or ""))
+        context_source_question = any(marker in normalized for marker in (
+            "جلسه محفوظ", "الجلسه المحفوظه", "سياق المحادثه الحالي",
+            "اسئلتي السابقه", "مصدر كل معلومه",
+        ))
         provider_question = any(marker in normalized for marker in (
             "مزود", "مزود الخدمه", "النموذج", "نموذج لغوي",
             "واجهه خارجيه", "الشركه", "اسم النموذج",
         ))
-        if value == "agent_identity" and not provider_question:
+        if context_source_question:
+            reply = (
+                "لا أحتاج إلى استرجاع جلسة محفوظة لمجرد الإجابة عن سؤال يعتمد على "
+                "المحادثة الجارية؛ أستخدم سياق الحوار الحالي ما دامت المعلومة موجودة "
+                "فيه. أرجع إلى جلسة محفوظة عندما تطلب استعادة نقاش سابق غير موجود في "
+                "السياق الجاري أو عندما لا تكفي الذاكرة الحية. أما حقائق الشفرة فتأتي "
+                "من قاعدة معرفة المشروع، بينما قد يمر توليد الإجابات الحرة عبر LLM "
+                "Gateway ومزود خارجي. هذا الرد تحديدًا صيغ محليًا من قواعد التوجيه "
+                "وسجل حقائق الوكيل، ولم يستدعِ المزود."
+            )
+        elif value == "agent_identity" and not provider_question:
             reply = (
                 "أنا CyberLab Agent، التطبيق والوكيل البرمجي الذي يدير دورة الحوار "
                 "وفهم الطلب وتوجيهه داخل هذا المشروع. لستُ اسم نموذج لغوي مستقل؛ "
