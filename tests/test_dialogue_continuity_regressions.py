@@ -113,8 +113,9 @@ def test_same_dialogue_continuation_does_not_become_work_resume_clarification(mo
     assert continued["status"] == "success"
     assert continued["source"] != "conversation_manager"
     assert "استكمال الحوار السابق أم استكمال العمل" not in continued.get("text", "")
-    assert len(calls) == 2
-    assert "رد حواري رقم 1" in calls[-1][0]
+    assert len(calls) == 1
+    assert "ماذا تستطيع فعله؟" in calls[-1][0]
+    assert "CyberLab Agent" in calls[-1][0]
     assert orchestrator.calls == []
 
 
@@ -132,7 +133,7 @@ def test_dialogue_summary_request_returns_summary_not_transcript(monkeypatch):
     assert "الوكيل:" not in result["text"]
     # Summary is rendered directly from the bounded local archive; history recall
     # must not invoke the provider or pass a transcript into an LLM prompt.
-    assert len(calls) == 1
+    assert calls == []
     assert orchestrator.calls == []
 
 
@@ -183,7 +184,7 @@ def test_explicit_dialogue_continuation_excludes_saved_work_turns(monkeypatch):
     result = manager.process("نعم نكمل في نفس سياق الموضوع")
 
     assert result["status"] == "success"
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert "تفاصيل عمل لا يجب إدخالها" not in calls[-1][0]
     assert "secret.py" not in calls[-1][0]
 
