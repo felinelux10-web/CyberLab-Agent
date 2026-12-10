@@ -1547,6 +1547,49 @@ def test_sqlite_session_hydration_preserves_failed_exchange_provenance(monkeypat
     assert any(item["exchange_id"] == "completed-exchange" for item in evidence)
 
 
+def test_sqlite_hydration_does_not_assign_anonymous_legacy_exchange_to_session(monkeypatch):
+    session_id = "owned-session"
+    sqlite_exchange = {
+        "session_id": session_id,
+        "exchange_id": "owned-exchange",
+        "exchange_index": 1,
+        "user": "رسالة مملوكة",
+        "assistant": "رد مملوك",
+    }
+    monkeypatch.setattr(
+        session_state,
+        "_load_sqlite_dialogue_exchanges",
+        lambda requested_id: [sqlite_exchange] if requested_id == session_id else [],
+    )
+
+    hydrated = session_state._attach_sqlite_dialogue_transcript(
+        {
+            "session_id": session_id,
+            "session_type": "dialogue",
+            "dialogue_state": {
+                "session_id": session_id,
+                "transcript_archive": [{
+                    "exchange_id": "anonymous-legacy",
+                    "user": "محتوى مجهول الملكية",
+                    "assistant": "رد مجهول الملكية",
+                }],
+            },
+        },
+        session_id,
+    )
+
+    dialogue = hydrated["dialogue_state"]
+    assert [item["exchange_id"] for item in dialogue["transcript_archive"]] == [
+        "owned-exchange",
+    ]
+    assert dialogue["orphaned_transcript_records"][0]["exchange_id"] == (
+        "anonymous-legacy"
+    )
+    assert dialogue["orphaned_transcript_records"][0]["orphan_reason"] == (
+        "missing_session_id"
+    )
+
+
 
 def test_raw_archive_reconciles_partial_full_transcript_with_bounded_archive():
     sid = "partial-thirteen-exchange-session"

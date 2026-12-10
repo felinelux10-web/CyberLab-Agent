@@ -395,12 +395,20 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     if not isinstance(legacy, list) or not legacy:
         legacy = dialogue.get("exchange_archive")
     merged = []
+    orphaned = list(dialogue.get("orphaned_transcript_records") or [])
     seen_ids = {}
     fingerprints = {}
     for item in [*(legacy if isinstance(legacy, list) else []), *exchanges]:
         if not isinstance(item, dict):
             continue
-        item_session = str(item.get("session_id") or dialogue_id).strip()
+        item_session = str(item.get("session_id") or "").strip()
+        if not item_session:
+            orphaned.append({
+                **dict(item),
+                "orphan_reason": "missing_session_id",
+                "orphan_source": "legacy_dialogue_archive",
+            })
+            continue
         if item_session != dialogue_id:
             continue
         current = dict(item)
@@ -488,6 +496,8 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     )
     dialogue["session_id"] = dialogue_id
     dialogue["transcript_archive"] = merged
+    if orphaned:
+        dialogue["orphaned_transcript_records"] = orphaned
     result["dialogue_state"] = dialogue
     result["_transcript_source"] = "legacy+sqlite"
     return result
