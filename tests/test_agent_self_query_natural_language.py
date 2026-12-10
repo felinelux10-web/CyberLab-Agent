@@ -166,8 +166,10 @@ def test_conversation_manager_routes_agent_self_to_grounded_chat(
     assert orchestrator.calls == []
     assert gateway_calls == []
     assert result["text"].strip()
-    if expected in {Intent.AGENT_IDENTITY, Intent.AGENT_CAPABILITIES}:
+    if expected == Intent.AGENT_IDENTITY:
         assert "CyberLab Agent" in result["text"]
+    elif expected == Intent.AGENT_CAPABILITIES:
+        assert "أساعد في الحوار" in result["text"]
     else:
         assert "مصادر الشفرة:" in result["text"]
 
