@@ -52,6 +52,77 @@ def test_agent_self_request_never_invokes_project_retrieval(monkeypatch):
     assert "CyberLab Agent" in result["text"]
 
 
+def test_local_only_preference_is_session_scoped_and_can_be_explicitly_disabled():
+    assert ConversationManager._local_only_preference_action("لنتحدث محلي اذن") == "enable"
+    assert ConversationManager._local_only_preference_action(
+        "يمكنك استخدام المزود الخارجي"
+    ) == "disable"
+    assert ConversationManager._local_only_preference_action(
+        "ما الذي يأتي من مزود خارجي؟"
+    ) is None
+
+
+def test_local_only_route_denies_provider_for_project_proposals():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    manager._local_only_dialogue = True
+    decision = manager.finalize_route(
+        parsed={
+            "intent": Intent.PROPOSE_SOLUTION,
+            "target": "مشروع إدارة المهام اليومية",
+            "conversation_domain": "project",
+            "conversation_act": "NONE",
+            "response_attributes": {},
+        },
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "L-LIVE"
+    assert decision.provider_allowed is False
+
+
+def test_local_only_roadmap_uses_bounded_template_without_provider():
+    result = ConversationManager._local_only_response(
+        Intent.PROPOSE_SOLUTION,
+        "اقترح لي خارطة عمل عملية لمشروع إدارة المهام اليومية",
+        target="مشروع إدارة المهام اليومية",
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_only_template"
+    assert result["provider_used"] is False
+    assert "المتطلبات" in result["text"]
+    assert "ليست تحليلًا مخصصًا" in result["text"]
+
+
+def test_local_programming_capability_does_not_claim_a_local_language_model():
+    result = ConversationManager._local_agent_self_answer(
+        Intent.AGENT_CAPABILITIES,
+        "هل تستطيع العمل محلي على البرمجة والمناقشة الودية فقط؟",
+        facts="حقائق محلية محدودة.",
+    )
+
+    assert result["source"] == "local_agent_self_knowledge"
+    assert result["provider_used"] is False
+    assert "لا يوجد نموذج لغوي محلي مطبق" in result["text"]
+    assert "مناقشة برمجية مفتوحة" in result["text"]
+
+
+def test_local_only_preference_is_acknowledged_without_gateway():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    result = manager._local_social_answer(
+        "لنتحدث محلي اذن",
+        {"conversation_act": "SOCIAL_OPENING"},
+        history=[],
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_social"
+    assert result["local_strategy"] == "local_only_preference"
+
+
 def test_finalize_route_denies_provider_for_agent_self_intents():
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     decision = manager.finalize_route(
