@@ -154,6 +154,15 @@ def test_local_only_roadmap_uses_bounded_template_without_provider():
     assert "ليس تحليلًا مخصصًا" in result["text"]
 
 
+def test_provider_registry_does_not_claim_a_local_llm():
+    from lab_v4_dev.awareness.agent_self_knowledge import build_agent_self_knowledge
+    from lab_v4_dev.llm.provider_registry import is_provider_available
+
+    assert is_provider_available("local") is False
+    limits = build_agent_self_knowledge(Intent.AGENT_LIMITS)
+    assert "LOCAL مسجل بقيمة None" in limits
+
+
 def test_local_programming_capability_does_not_claim_a_local_language_model():
     result = ConversationManager._local_agent_self_answer(
         Intent.AGENT_CAPABILITIES,
