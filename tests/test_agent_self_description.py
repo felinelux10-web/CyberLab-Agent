@@ -169,15 +169,11 @@ def test_self_description_is_grounded_and_uses_chat_not_orchestrator(
     )
     gateway_calls = []
 
-    def fake_gateway(prompt, **kwargs):
+    def forbidden_gateway(prompt, **kwargs):
         gateway_calls.append((prompt, kwargs))
-        return {
-            "status": "success",
-            "text": "أنا CyberLab Agent، أساعدك في فهم طلبك ومتابعة العمل حين تكون الأدوات متاحة.",
-            "provider_used": "test-provider",
-        }
+        raise AssertionError("agent identity must be answered from local self-knowledge")
 
-    monkeypatch.setattr(conversation_module, "gateway_ask", fake_gateway)
+    monkeypatch.setattr(conversation_module, "gateway_ask", forbidden_gateway)
     result = manager.process("من أنت كـ CyberLab Agent؟")
 
     assert result["status"] == "success"
@@ -186,17 +182,11 @@ def test_self_description_is_grounded_and_uses_chat_not_orchestrator(
     assert result["semantic_request"]["action_type"] == "none"
     assert result["semantic_request"]["context_transition"] == "new_independent"
     assert orchestrator.calls == []
-    assert len(gateway_calls) == 1
-    assert gateway_calls[0][1]["max_tokens"] == 4000
-    system = gateway_calls[0][1]["system"]
-    assert "حقائق الوكيل المناسبة للسؤال" in system
-    assert "جملتين أو ثلاث" in system
-    assert "لا تسرد بنية المشروع" in system
-    assert "PreparedExecutionRequest" not in system
-    assert "lab_v4_dev/core/agent.py" not in system
-    assert "لا تستنتج وجود نموذج محلي" in system
-    assert "Transformer" not in system
-    assert "tokenizer" not in system
+    assert gateway_calls == []
+    assert result["source"] == "local_agent_self_knowledge"
+    assert result["provider_used"] is False
+    assert "CyberLab Agent" in result["text"]
+    assert "نموذج لغوي مستقل" in result["text"]
 
 
 def test_agent_capability_route_uses_local_project_evidence_scope():
@@ -216,7 +206,7 @@ def test_agent_capability_route_uses_local_project_evidence_scope():
     )
     assert decision.route == "L-FACT"
     assert decision.evidence_scope == "project_state"
-    assert decision.provider_allowed is True
+    assert decision.provider_allowed is False
 
 
 def test_self_knowledge_scope_changes_with_question_type():
@@ -291,8 +281,10 @@ def test_self_query_starts_independent_of_previous_technical_topic(
     assert self_result["intent"] == Intent.AGENT_IDENTITY
     assert self_result["semantic_request"]["context_transition"] == "new_independent"
     assert len(orchestrator.calls) == 1
-    assert len(gateway_calls) == 1
-    assert "SQL Injection" not in gateway_calls[0][0]
+    assert gateway_calls == []
+    assert self_result["source"] == "local_agent_self_knowledge"
+    assert self_result["provider_used"] is False
+    assert "SQL Injection" not in self_result["text"]
 
 def test_self_description_output_guard_removes_unrequested_architecture_dump():
     generated = (
