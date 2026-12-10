@@ -490,6 +490,8 @@ def _agent_self_result(user_input: str) -> dict | None:
     if not intent:
         return None
     style_signal = classify_conversation_semantics(user_input)
+    response_attributes = dict(style_signal.get("response_attributes") or {})
+    response_attributes.update(signal.get("response_attributes") or {})
     return {
         "intent": intent,
         "target": "",
@@ -502,7 +504,7 @@ def _agent_self_result(user_input: str) -> dict | None:
         "conversation_domain": "agent_self",
         "conversation_act": signal.get("conversation_act", "NONE"),
         "conversation_confidence": float(signal.get("confidence", 0.94)),
-        "response_attributes": dict(style_signal.get("response_attributes") or {}),
+        "response_attributes": response_attributes,
     }
 
 
@@ -1701,7 +1703,10 @@ def parse(user_input, *, context_entity: dict | None = None):
     # General AI-agent discussion must outrank legacy/self-capability labels.
     # The semantic adapter can otherwise preserve an agent-self intent chosen
     # by an earlier parser path even when the utterance is about the field.
-    if is_general_ai_discussion(user_input) and legacy.get("intent") in {
+    if (
+        is_general_ai_discussion(user_input)
+        and legacy.get("source") != "agent_self_semantics"
+        and legacy.get("intent") in {
         Intent.AGENT_IDENTITY,
         Intent.AGENT_CAPABILITIES,
         Intent.AGENT_ARCHITECTURE,
@@ -1741,6 +1746,7 @@ def parse(user_input, *, context_entity: dict | None = None):
     if (
         signal_act in {"CONVERSATION_HISTORY_QUERY", "CONVERSATION_CONTINUATION", "TOPIC_RETURN"}
         and legacy.get("semantic_pattern") != "EXPLICIT_ABOUT_SUBJECT"
+        and legacy.get("source") != "agent_self_semantics"
     ):
         legacy["intent"] = Intent.PERSONAL_CHAT
         legacy["conversation_domain"] = signal.get("conversation_domain", "general")
