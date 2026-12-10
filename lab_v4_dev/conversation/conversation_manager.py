@@ -98,6 +98,9 @@ class ConversationManager:
         self.active_report_session_id = None
         self.active_report_topic_filter = None
         self.active_live_output_kind = None
+        # Session-scoped user preference: do not call the language-model gateway
+        # after an explicit request to keep this dialogue local-only.
+        self._local_only_dialogue = False
         self.context_lock = ContextLock()
         # Instance-only compatibility aliases keep old integrations working
         # without restoring legacy class-level routing branches.
@@ -439,6 +442,7 @@ class ConversationManager:
         }
         provider_allowed = (
             not agent_self_intent
+            and not bool(getattr(self, "_local_only_dialogue", False))
             and (
                 route in {"L-FACT", "L-LIVE", "P-TOOL", "L-EXEC"}
                 or (
@@ -1103,6 +1107,20 @@ class ConversationManager:
                 "Gateway ومزود خارجي. هذا الرد تحديدًا صيغ محليًا من قواعد التوجيه "
                 "وسجل حقائق الوكيل، ولم يستدعِ المزود."
             )
+        elif (
+            value == "agent_capabilities"
+            and any(marker in normalized for marker in (
+                "محلي", "بدون انترنت", "دون اتصال", "offline",
+            ))
+        ):
+            reply = (
+                "أستطيع محليًا تنفيذ مسارات محددة: قراءة حقائق المشروع المتاحة، "
+                "استرجاع سياق الحوار والجلسات المحفوظة، واستخدام بعض الردود والقوالب "
+                "الثابتة. لكن سجل المزودين في هذا الإصدار لا يحتوي على نموذج محلي "
+                "مطبق؛ لذلك لا أستطيع توليد مناقشة برمجية مفتوحة كما يفعل نموذج لغوي. "
+                "إذا طلبت الوضع المحلي فقط فسأمتنع عن استدعاء LLM Gateway، وسأوضح "
+                "عندما لا تتوفر إجابة محلية بدل الادعاء بأن نموذجًا محليًا يجيب."
+            )
         elif value == "agent_identity" and not provider_question:
             reply = (
                 "أنا CyberLab Agent، التطبيق والوكيل البرمجي الذي يدير دورة الحوار "
@@ -1142,6 +1160,85 @@ class ConversationManager:
             "provider_used": False,
             "model": None,
             "evidence_scope": "agent_self_manifest",
+            "executed": False,
+        }
+
+    @staticmethod
+    def _local_only_preference_action(text: str) -> str | None:
+        """Recognize explicit session-scoped local-only/provider preference changes."""
+        normalized = normalize_text(str(text or ""))
+        enable_markers = (
+            "لنتحدث محلي", "نتحدث محلي فقط", "نتكلم محلي فقط",
+            "محلي فقط", "فقط محلي", "دون مزود", "بدون مزود",
+            "لا تستخدم مزود", "لا تستدع مزود", "لا اريد مزود",
+            "local only", "offline only",
+        )
+        disable_markers = (
+            "استخدم المزود الخارجي", "اسمح للمزود الخارجي",
+            "يمكنك استخدام المزود", "لا مانع من المزود",
+            "فعّل المزود الخارجي", "شغل المزود الخارجي",
+        )
+        if any(marker in normalized for marker in disable_markers):
+            return "disable"
+        if any(marker in normalized for marker in enable_markers):
+            return "enable"
+        return None
+
+    @staticmethod
+    def _local_only_response(intent, question: str, target: str = "") -> dict:
+        """Return a bounded local template or an honest local-capability boundary."""
+        value = str(getattr(intent, "value", intent) or "").casefold()
+        normalized = normalize_text(str(question or ""))
+        is_roadmap_request = (
+            value in {"propose_solution", "plan", "lab_plan"}
+            or any(marker in normalized for marker in (
+                "خارطه عمل", "خطة عمل", "خطه عمل", "roadmap",
+                "خطة للمشروع", "خطه للمشروع",
+            ))
+        )
+        if is_roadmap_request:
+            reply = (
+                "أستطيع تقديم إطار عام ثابت من دون مزود؛ وهو ليس تحليلًا مخصصًا "
+                "لمتطلبات لم تُجمع بعد:\n"
+                "1. تحديد المستخدمين والهدف الأساسي من نظام إدارة المهام.\n"
+                "2. كتابة المتطلبات وقصص الاستخدام، مثل إنشاء المهمة وتعديلها "
+                "وتحديد الأولوية والموعد والحالة.\n"
+                "3. تحديد نطاق النسخة الأولى واستبعاد الميزات غير الضرورية.\n"
+                "4. تصميم نموذج البيانات والعلاقات بين المهام والتصنيفات "
+                "والمستخدمين إذا كان النظام متعدد المستخدمين.\n"
+                "5. تصميم تدفقات الاستخدام والواجهات: قائمة المهام، التفاصيل، "
+                "البحث والتصفية.\n"
+                "6. تنفيذ نسخة أولية صغيرة ثم إضافة الميزات تدريجيًا.\n"
+                "7. اختبار إنشاء المهام وتعديلها وحالاتها والمواعيد والبحث "
+                "والصلاحيات، ثم إصلاح العيوب.\n"
+                "8. مراجعة الاستخدام والأداء والنسخ الاحتياطي قبل اعتماد الإصدار.\n"
+                "هذه خارطة تمهيدية عامة؛ لا أملك في الوضع المحلي وحده ما يثبت "
+                "متطلباتك أو قرارات التصميم الخاصة بالمشروع."
+            )
+            return {
+                "status": "success",
+                "intent": intent,
+                "text": reply,
+                "mode": "CHAT",
+                "source": "local_only_template",
+                "provider_used": False,
+                "template_scope": "generic_project_roadmap",
+                "target": target or None,
+                "executed": False,
+            }
+        return {
+            "status": "unsupported",
+            "intent": intent,
+            "text": (
+                "الوضع المحلي فقط مفعّل لهذه المحادثة، ولم أرسل هذا الطلب إلى "
+                "LLM Gateway. لا يوجد في سجل المزودين الحالي نموذج لغوي محلي "
+                "مطبق لتوليد إجابة مفتوحة عن هذا الموضوع. أستطيع استخدام حقائق "
+                "المشروع والذاكرة والجلسات والقوالب المحلية المتاحة، لكن لا "
+                "أستطيع اختلاق شرح غير موجود في تلك المصادر."
+            ),
+            "mode": "CHAT",
+            "source": "local_only_capability_boundary",
+            "provider_used": False,
             "executed": False,
         }
 
@@ -1457,9 +1554,16 @@ class ConversationManager:
                 "executed": False,
             }
 
+        preference_action = self._local_only_preference_action(user_input)
+        if preference_action == "enable":
+            self._local_only_dialogue = True
+        elif preference_action == "disable":
+            self._local_only_dialogue = False
+
         # Session boundaries take precedence over pending clarifications and all
         # NLU/context resolution. A new dialogue must never inherit old state.
         if self._is_new_dialogue_session_request(user_input):
+            self._local_only_dialogue = False
             self.active_report_session_id = None
             self.active_report_topic_filter = None
             self.active_live_output_kind = None
@@ -5276,6 +5380,24 @@ class ConversationManager:
                 "local_strategy": "independent_project_opening",
                 "executed": False,
             }
+        local_only_request = any(marker in ConversationManager._normalize_transition_text(text) for marker in (
+            "لنتحدث محلي", "نتحدث محلي فقط", "محلي فقط", "local only", "offline only",
+        ))
+        if local_only_request:
+            return {
+                "status": "success",
+                "intent": Intent.PERSONAL_CHAT,
+                "text": (
+                    "تم تقييد هذه المحادثة بالمسارات المحلية: لن أستدعي LLM Gateway. "
+                    "يمكنني استخدام الذاكرة والجلسات وأدلة المشروع والردود والقوالب "
+                    "المحددة. لا يوجد نموذج لغوي محلي مطبق في سجل المزودين الحالي، "
+                    "لذلك سأصرّح عندما يتطلب السؤال توليدًا مفتوحًا لا أملكه محليًا."
+                ),
+                "mode": "CHAT",
+                "source": "local_social",
+                "local_strategy": "local_only_preference",
+                "executed": False,
+            }
         suggestion_markers = (
             "ماذا تقترح", "ما تقترح", "ما الذي تقترحه", "ماذا تقترح انت",
             "اقترح انت بعض المواضيع المثيرة", "اقترح أنت بعض المواضيع المثيرة",
@@ -7684,6 +7806,19 @@ class ConversationManager:
                 )
 
             route_decision = (parsed or {}).get("route_decision")
+            if (
+                self._local_only_dialogue
+                and route_decision is not None
+                and not bool(getattr(route_decision, "provider_allowed", False))
+            ):
+                local_only_result = self._local_only_response(
+                    intent,
+                    user_question or text,
+                    str((parsed or {}).get("target") or ""),
+                )
+                if isinstance(route_decision, RouteDecision):
+                    return self._attach_route_decision(local_only_result, route_decision)
+                return local_only_result
             result = (
                 gateway_ask(
                     prompt,
