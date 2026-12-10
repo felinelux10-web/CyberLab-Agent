@@ -231,7 +231,10 @@ class ConversationManager:
             ) if domain != "execution" else "L-EXEC"
         elif intent_value in {"plan", "lab_plan"} and not str(parsed.get("target") or "").strip():
             route = "L-LIVE" if domain != "execution" else "L-EXEC"
-        elif intent_value in {"propose_solution", "plan", "lab_plan"} and str(parsed.get("target") or "").strip():
+        elif intent_value in {"propose_solution", "plan"} and str(parsed.get("target") or "").strip():
+            # A proposal/roadmap is dialogue, not an executable tool request.
+            route = "L-EXEC" if domain == "execution" else "L-LIVE"
+        elif intent_value == "lab_plan" and str(parsed.get("target") or "").strip():
             route = "P-TOOL"
         elif response_attributes.get("compound_request"):
             route = "L-LIVE"
@@ -430,16 +433,23 @@ class ConversationManager:
                 else None
             ),
         )
+        agent_self_intent = intent_value in {
+            str(getattr(item, "value", item)).casefold()
+            for item in _AGENT_SELF_INTENTS
+        }
         provider_allowed = (
-            route in {"L-FACT", "L-LIVE", "P-TOOL", "L-EXEC"}
-            or (
-                route == "L-SESSION"
-                and requested_output in {"summary", "report", "topic_summary"}
-                and bool(getattr(
-                    getattr(self.orchestrator, "agent", None),
-                    "allow_provider_session_synthesis",
-                    False,
-                ))
+            not agent_self_intent
+            and (
+                route in {"L-FACT", "L-LIVE", "P-TOOL", "L-EXEC"}
+                or (
+                    route == "L-SESSION"
+                    and requested_output in {"summary", "report", "topic_summary"}
+                    and bool(getattr(
+                        getattr(self.orchestrator, "agent", None),
+                        "allow_provider_session_synthesis",
+                        False,
+                    ))
+                )
             )
         )
         if provider_allowed_ceiling is not None:
@@ -1066,6 +1076,57 @@ class ConversationManager:
             "source": "local_project_identity",
             "executed": False,
             "text": "\n".join(lines),
+        }
+
+    @staticmethod
+    def _local_agent_self_answer(intent, question: str, facts: str = "") -> dict:
+        """Answer bounded agent-self questions from the local source manifest."""
+        value = str(getattr(intent, "value", intent) or "").casefold()
+        normalized = normalize_text(str(question or ""))
+        provider_question = any(marker in normalized for marker in (
+            "مزود", "مزود الخدمه", "النموذج", "نموذج لغوي",
+            "واجهه خارجيه", "الشركه", "اسم النموذج",
+        ))
+        if value == "agent_identity" and not provider_question:
+            reply = (
+                "أنا CyberLab Agent، التطبيق والوكيل البرمجي الذي يدير دورة الحوار "
+                "وفهم الطلب وتوجيهه داخل هذا المشروع. لستُ اسم نموذج لغوي مستقل؛ "
+                "فاسم الوكيل يصف التطبيق، لا النموذج الذي قد يصوغ بعض الإجابات."
+            )
+        elif provider_question or value == "agent_identity":
+            reply = (
+                "أنا CyberLab Agent نفسه بوصفه تطبيقًا ووكيلًا برمجيًا، لكن هذا لا "
+                "يعني أن كل نص أكتبه يولَّد بواسطة نموذج محلي. يمرّ التوليد الحر "
+                "في هذا الإصدار عبر LLM Gateway، ويمكن أن يستدعي مزودًا خارجيًا؛ "
+                "بينما توجد مسارات محددة تجيب محليًا من قواعد الحوار والذاكرة "
+                "وأدلة المشروع. اسم النموذج أو الشركة لا يُستنتج من اسم CyberLab "
+                "Agent؛ يجب قراءته من بيانات المزود والنموذج التي يعيدها استدعاء "
+                "Gateway نفسه. هذا الرد تحديدًا صيغ من سجل حقائق محلي ولم يستدعِ "
+                "المزود."
+            )
+        elif facts:
+            reply = str(facts).strip()
+            reply += (
+                "\n\nتمييز مصدر الإجابة: هذه الإجابة بُنيت محليًا من سجل حقائق "
+                "الوكيل المرتبط بملفات المصدر؛ أما التوليد الحر في مسارات أخرى "
+                "فقد يمر عبر LLM Gateway ويستخدم مزودًا خارجيًا."
+            )
+        else:
+            reply = (
+                "لا يحتوي سجل حقائق الوكيل المحلي على معلومات كافية للإجابة "
+                "عن هذا التفصيل. لا أستطيع تحديد اسم النموذج أو الشركة دون "
+                "بيانات فعلية من استدعاء المزود."
+            )
+        return {
+            "status": "success" if facts or value == "agent_identity" else "needs_clarification",
+            "intent": intent,
+            "text": reply,
+            "mode": "CHAT",
+            "source": "local_agent_self_knowledge",
+            "provider_used": False,
+            "model": None,
+            "evidence_scope": "agent_self_manifest",
+            "executed": False,
         }
 
     @staticmethod
@@ -2823,6 +2884,7 @@ class ConversationManager:
             # Social openings are independent turns: never attach the previous
             # technical entity or its prompt history to the semantic request.
             transition = ContextTransition.NEW_INDEPENDENT
+        independent_project_topic = self._explicit_independent_project_topic(user_input)
         # An explicit independent-topic marker overrides a parser-produced
         # compound/reference act. The old branch must not enter a new topic's
         # prompt or trigger privacy blocking because of stale content.
@@ -3609,6 +3671,7 @@ class ConversationManager:
                 == "propose_solution"
             and not str(parsed.get("target") or "").strip()
             and any(marker in normalized_suggestion_request for marker in (
+                "ماذا تقترح", "ما تقترح", "ما الذي تقترحه", "ماذا تقترح انت",
                 "انت اعطيني اقتراحات", "انت اعطني اقتراحات",
                 "اقترح انت بعض المواضيع", "اقترح بعض المواضيع",
                 "اقترح موضوع", "اقترح شي موضوع",
@@ -3711,6 +3774,26 @@ class ConversationManager:
             # Do not let a generic interrupted-branch annotation turn an
             # explicitly independent technical explanation back into social chat.
             recovery_is_dialogue = False
+            if independent_project_topic:
+                candidate = dict(candidate or {})
+                candidate.update({
+                    "intent": Intent.PERSONAL_CHAT,
+                    "target": independent_project_topic,
+                    "entity_type": "PROJECT",
+                    "conversation_domain": "project",
+                    "conversation_act": "SOCIAL_OPENING",
+                    "conversation_confidence": 0.97,
+                    "response_attributes": {},
+                    "semantic_pattern": "EXPLICIT_INDEPENDENT_PROJECT_DECLARATION",
+                    "source": "explicit_independent_project",
+                })
+                transition = ContextTransition.NEW_INDEPENDENT
+                chat_history = []
+                context_entity = None
+                active_branch = None
+                selected_session = {"kind": "none"}
+                selected_saved_session_id = None
+                saved_session_request = False
             explanation_subject = self._explicit_explanation_topic(user_input)
             normalized_subject = self._normalize_transition_text(explanation_subject or "")
             cyber_subject_markers = (
@@ -3865,7 +3948,8 @@ class ConversationManager:
         )
         recovery_has_selected_target = bool(str((parsed or {}).get("target") or "").strip())
         route_override = (
-            "L-LIVE" if interrupted_resume_request and not explicit_independent_request
+            "L-SOCIAL" if independent_project_topic
+            else "L-LIVE" if interrupted_resume_request and not explicit_independent_request
             else "CLARIFY" if ambiguous_resume
             else "L-LIVE" if recovery_is_dialogue and (
                 not recovery_has_selected_target or recovery_is_social
@@ -4716,6 +4800,29 @@ class ConversationManager:
         ))
 
     @classmethod
+    def _explicit_independent_project_topic(cls, text: str) -> str | None:
+        """Extract the owner label from an explicit independent-project declaration."""
+        normalized = cls._normalize_transition_text(text)
+        if not any(marker in normalized for marker in (
+            "مشروع مستقل", "مشروعي المستقل", "مشروع جديد", "مشروعي الجديد",
+        )):
+            return None
+        match = re.search(
+            r"مشروع(?:ي)?\s+(?:(?:مستقل|مستقله)\s+)?"
+            r"(?:(?:جديد|جديده)\s*)?(?:ل|في|حول|بشأن)\s+(.+)$",
+            normalized,
+        )
+        subject = str(match.group(1) or "").strip() if match else ""
+        subject = re.split(
+            r"\s+(?:وليس جزءا من|وليس جزء من|ولا علاقه له ب|خارج cyberlab|not part of)\b",
+            subject,
+            maxsplit=1,
+        )[0].strip(" .،؛:!?؟")
+        if not subject:
+            return "مشروع مستقل"
+        return "مشروع " + subject
+
+    @classmethod
     def _is_explicit_independent_topic(cls, text: str, parsed: dict) -> bool:
         # An independent-topic marker is authoritative even when target parsing
         # fails; requiring a target can leak the previous branch into the new
@@ -5085,7 +5192,23 @@ class ConversationManager:
             "اكمل", "أكمل", "استكمل", "نكمل", "ارجع", "استرجع",
         )):
             return None
+        if (parsed or {}).get("source") == "explicit_independent_project":
+            project_topic = str((parsed or {}).get("target") or "المشروع المستقل").strip()
+            return {
+                "status": "success",
+                "intent": Intent.PERSONAL_CHAT,
+                "text": (
+                    f"فهمت. سنعامل «{project_topic}» كمشروع مستقل عن CyberLab Agent، "
+                    "وسأحافظ على فصل سياقه عن موضوعات المشروع الآخر. ما الجانب الذي "
+                    "تريد البدء به؟"
+                ),
+                "mode": "CHAT",
+                "source": "local_social",
+                "local_strategy": "independent_project_opening",
+                "executed": False,
+            }
         suggestion_markers = (
+            "ماذا تقترح", "ما تقترح", "ما الذي تقترحه", "ماذا تقترح انت",
             "اقترح انت بعض المواضيع المثيرة", "اقترح أنت بعض المواضيع المثيرة",
             "اقترح انت بعض المواضيع", "اقترح أنت بعض المواضيع",
             "اقترح لي بعض المواضيع", "اقترح بعض المواضيع", "اقترح مواضيع",
@@ -5096,7 +5219,8 @@ class ConversationManager:
             "عن اي موضوع تقترح انت", "اقترحات اخرى", "اقتراحات اخرى", "اقتراحات أخرى",
             "اقتراحات اخرى في مجال اخر", "اقتراحات أخرى في مجال آخر",
             "اريد اقتراحات اخرى في مجال اخر", "أريد اقتراحات أخرى في مجال آخر",
-            "موضوع الذي نتحدث فيه",
+            "موضوع الذي نتحدث فيه", "ماذا تقترح", "ما تقترح",
+            "ما الذي تقترحه", "ماذا تقترح انت",
         )
         if any(marker in normalized for marker in suggestion_markers):
             return {
@@ -7087,6 +7211,17 @@ class ConversationManager:
                 else requested_scope
             )
             authorized_project_context = False
+
+            # Agent-self facts have a local, bounded owner. Do not send identity,
+            # capability, architecture, flow, or limits questions to the provider
+            # merely to rephrase facts already present in the local manifest.
+            if is_agent_self_request and self_knowledge and not compound_request:
+                local_self = self._local_agent_self_answer(
+                    intent, user_question or text, self_knowledge
+                )
+                if isinstance(route_decision, RouteDecision):
+                    return self._attach_route_decision(local_self, route_decision)
+                return local_self
 
             active_context = None
             if self.dialogue_memory:
