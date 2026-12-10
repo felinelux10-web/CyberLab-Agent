@@ -101,7 +101,7 @@ def test_independent_project_declaration_extracts_a_distinct_owner():
     )
 
     assert topic is not None
-    assert "إدارة المهام اليومية" in topic
+    assert "ادارة المهام اليومية" in topic
     assert "CyberLab" not in topic
 
 
