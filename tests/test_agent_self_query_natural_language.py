@@ -30,6 +30,9 @@ REPORT_CASES = [
     ("ما هي هويتك", Intent.AGENT_IDENTITY),
     ("ماهيتك أنت", Intent.AGENT_IDENTITY),
     ("صف نفسك", Intent.AGENT_IDENTITY),
+    ("ما الفرق بينك وبين نموذج لغوي عام؟", Intent.AGENT_IDENTITY),
+    ("ما علاقتك بمشروع CyberLab Agent؟", Intent.AGENT_IDENTITY),
+    ("هل أنت جزء من المشروع أم مجرد واجهة لمزود خدمة؟", Intent.AGENT_IDENTITY),
     # Capabilities
     ("ماذا تستطيع أن تفعل أنت؟", Intent.AGENT_CAPABILITIES),
     ("ماذا يمكنك أن تفعل داخل هذا المشروع؟", Intent.AGENT_CAPABILITIES),

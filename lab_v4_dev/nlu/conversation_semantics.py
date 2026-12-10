@@ -54,6 +54,10 @@ _AGENT_CAPABILITY_MARKERS = {
     "وظائف", "امكانيات", "قدرات", "تفعل", "تسوي", "يسوي",
     "capability", "capabilities", "capable",
 }
+_AGENT_RELATION_MARKERS = {
+    "علاقه", "ارتباط", "جزء", "واجهه", "فرق", "بينك", "نموذج",
+    "relation", "relationship", "interface", "difference", "model",
+}
 _AGENT_SECOND_PERSON_VERBS = {
     "تستطيع", "تقدر", "تستخدم", "تستعمل", "تعالج", "تتعامل",
     "تقول", "تصف", "تعرف", "تشرح", "تجاوب", "تجيب", "ترد", "تسوي",
@@ -447,6 +451,7 @@ def classify_agent_self_query(text: str) -> dict | None:
 
     identity = _has_agent_any(bases, _IDENTITY_MARKERS)
     capability = _has_agent_any(bases, _AGENT_CAPABILITY_MARKERS)
+    relation = _has_agent_any(bases, _AGENT_RELATION_MARKERS)
     architecture = _has_agent_any(bases, _AGENT_ARCHITECTURE_MARKERS)
     flow = _has_agent_any(bases, _AGENT_FLOW_MARKERS)
     limits = _has_agent_any(bases, _AGENT_LIMIT_MARKERS)
@@ -459,6 +464,7 @@ def classify_agent_self_query(text: str) -> dict | None:
     named_agent_property = agent_reference and (
         identity
         or capability
+        or relation
         or limits
         or (flow and _has_agent_any(bases, _WORKING_MARKERS))
     )
@@ -469,6 +475,7 @@ def classify_agent_self_query(text: str) -> dict | None:
     self_property = (
         identity
         or capability
+        or relation
         or limits
         or architecture
         or bool(tokens and tokens[0] in {"من", "مين"})
@@ -478,7 +485,12 @@ def classify_agent_self_query(text: str) -> dict | None:
 
     if limits or (grounding and (direct_address or message_frame)) or negated_capability:
         intent = "agent_limits"
-    elif identity or (
+    elif capability and relation:
+        # In a compound question such as "what functions exist in you, not in
+        # a general model?", the comparison frames the capability request;
+        # the generic "وظيفة" identity marker must not take precedence.
+        intent = "agent_capabilities"
+    elif identity or relation or (
         bool(tokens) and tokens[0] in {"من", "مين", "who"}
         and (direct_address or agent_reference)
     ):
