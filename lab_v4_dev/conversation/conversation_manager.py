@@ -3682,11 +3682,8 @@ class ConversationManager:
                 "dialogue_recall": True,
             }
         normalized_suggestion_request = self._normalize_transition_text(user_input)
-        if (
-            str(getattr(parsed.get("intent"), "value", parsed.get("intent")) or "").casefold()
-                == "propose_solution"
-            and not str(parsed.get("target") or "").strip()
-            and any(marker in normalized_suggestion_request for marker in (
+        generic_topic_suggestion = (
+            any(marker in normalized_suggestion_request for marker in (
                 "ماذا تقترح", "ما تقترح", "ما الذي تقترحه", "ماذا تقترح انت",
                 "انت اعطيني اقتراحات", "انت اعطني اقتراحات",
                 "اقترح انت بعض المواضيع", "اقترح بعض المواضيع",
@@ -3695,11 +3692,36 @@ class ConversationManager:
                 "اقترحات اخرى", "اقتراحات اخرى في مجال اخر",
                 "اريد اقتراحات اخرى في مجال اخر",
             ))
+            and not any(marker in normalized_suggestion_request for marker in (
+                "لهذا المشروع", "للمشروع", "في المشروع", "حول المشروع",
+                "بخصوص المشروع", "للمشكلة", "للمشكله", "للحل",
+                "لادارة المهام", "لإدارة المهام", "لمشروع",
+            ))
+        )
+        if (
+            not saved_session_request
+            and not explicit_live_branch_return
+            and generic_topic_suggestion
         ):
+            # A bare "what do you suggest?" after friendly discussion asks for
+            # conversation topics, not a proposal about the previous target.
+            # Clear inherited ownership so the local suggestion cannot resume
+            # an unrelated branch when the provider is unavailable.
             parsed = dict(parsed or {})
+            parsed.update({
+                "target": "",
+                "entity_type": "CONVERSATION",
+                "conversation_domain": "social",
+                "conversation_act": "SOCIAL_FOLLOW_UP",
+                "source": "local_social_suggestion",
+            })
             attributes = dict(parsed.get("response_attributes") or {})
             attributes["local_social_suggestion"] = True
             parsed["response_attributes"] = attributes
+            transition = ContextTransition.NEW_INDEPENDENT
+            chat_history = []
+            context_entity = None
+            active_branch = None
 
         # Dialogue-feature engineering discussion is technical context, not
         # a social opener or a request to retrieve the dialogue archive.
@@ -3964,7 +3986,10 @@ class ConversationManager:
         )
         recovery_has_selected_target = bool(str((parsed or {}).get("target") or "").strip())
         route_override = (
-            "L-SOCIAL" if independent_project_topic
+            "L-SOCIAL" if (
+                independent_project_topic
+                or bool((parsed.get("response_attributes") or {}).get("local_social_suggestion"))
+            )
             else "L-LIVE" if interrupted_resume_request and not explicit_independent_request
             else "CLARIFY" if ambiguous_resume
             else "L-LIVE" if recovery_is_dialogue and (
@@ -5203,6 +5228,33 @@ class ConversationManager:
                 "text": reply,
                 "mode": "CHAT",
                 "source": "local_social",
+                "executed": False,
+            }
+        recent_assistant_text = " ".join(
+            str(item.get("content") or item.get("assistant") or "")
+            for item in (history or [])
+            if isinstance(item, dict) and item.get("role") == "assistant"
+        ).casefold()
+        has_local_topic_choices = any(marker in recent_assistant_text for marker in (
+            "اختر موضوعا منها", "اختر موضوعًا منها",
+            "الموضوعات المثيرة للنقاش", "إليك بعض الموضوعات",
+        ))
+        short_start_or_continue = normalized.strip(" .!؟?") in {
+            "هيا نبدا", "هيا نبدا اذن", "هيا نبدأ", "هيا نبدأ إذن",
+            "لنبدأ", "لنبدأ إذن", "ابدأ", "ابدا",
+            "اكمل", "أكمل", "استكمل", "نكمل", "تابع", "واصل",
+        }
+        if has_local_topic_choices and short_start_or_continue:
+            return {
+                "status": "success",
+                "intent": Intent.PERSONAL_CHAT,
+                "text": (
+                    "اقترحتُ عدة موضوعات، لكنك لم تحدد واحدًا منها بعد. "
+                    "اختر الموضوع الذي تريد البدء به، أو اذكر موضوعًا آخر."
+                ),
+                "mode": "CHAT",
+                "source": "local_social",
+                "local_strategy": "await_topic_selection",
                 "executed": False,
             }
         if any(marker in normalized for marker in (
