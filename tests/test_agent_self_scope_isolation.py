@@ -84,6 +84,17 @@ def test_context_source_question_is_not_a_saved_session_restore():
     assert session_selector(question)["kind"] == "none"
 
 
+def test_memory_versus_provider_question_is_a_local_agent_limits_query():
+    question = (
+        "عندما تجيبني، ما الذي يأتي من ذاكرتك المحلية ومعرفة المشروع، "
+        "وما الذي قد يأتي من مزود خارجي؟"
+    )
+    parsed = parse(question)
+
+    assert parsed["intent"] == Intent.AGENT_LIMITS
+    assert parsed["conversation_domain"] == "agent_self"
+
+
 def test_prior_cyberlab_investigation_selects_saved_dialogue_search():
     selected = session_selector(
         "الآن نعود إلى CyberLab Agent. أريد استكمال التحقيق السابق "
