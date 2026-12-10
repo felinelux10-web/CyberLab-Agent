@@ -432,6 +432,31 @@ def classify_agent_self_query(text: str) -> dict | None:
         return None
     bases = _bases(tokens) | _agent_bases(tokens)
     normalized_raw = normalize_text(raw)
+    # A question about whether current dialogue context is sufficient is an
+    # agent-memory/limits question, not a command to restore a saved session.
+    context_source_question = (
+        any(marker in normalized_raw for marker in (
+            "هل تحتاج الى استرجاع", "هل تحتاج استرجاع",
+            "هل يلزم استرجاع", "هل يجب استرجاع",
+            "هل تحتاج الى استعادة", "هل يلزم استعادة",
+        ))
+        and any(marker in normalized_raw for marker in (
+            "جلسه محفوظ", "الجلسه المحفوظه", "جلسه سابقه",
+        ))
+        and any(marker in normalized_raw for marker in (
+            "سياق المحادثه الحالي", "المحادثه الحاليه يكفي",
+            "اسئلتي السابقه", "مصدر كل معلومه",
+        ))
+    )
+    if context_source_question:
+        return {
+            "conversation_domain": "agent_self",
+            "conversation_act": _AGENT_QUERY_ACTS["agent_limits"],
+            "confidence": 0.99,
+            "response_attributes": {"agent_context_source_question": True},
+            "conversational": True,
+            "intent": "agent_limits",
+        }
     if is_general_ai_discussion(raw):
         return None
     if _has_file_operation_target(raw, bases):
