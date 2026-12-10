@@ -1688,7 +1688,20 @@ def parse(user_input, *, context_entity: dict | None = None):
     if not isinstance(user_input, str):
         raise TypeError("intent parser input must be a string")
 
-    legacy = _interpret(user_input, context_entity=context_entity)
+    # Explicit questions about the live dialogue context and answer sources
+    # must be classified before broad history/social rules can downgrade them.
+    context_source_signal = classify_agent_self_query(user_input)
+    if (
+        context_source_signal
+        and bool(
+            (context_source_signal.get("response_attributes") or {}).get(
+                "agent_context_source_question"
+            )
+        )
+    ):
+        legacy = _agent_self_result(user_input, context_source_signal)
+    else:
+        legacy = _interpret(user_input, context_entity=context_entity)
 
     if isinstance(legacy, IntentResult):
         legacy.validate()
