@@ -765,8 +765,9 @@ def session_selector(raw: str) -> dict:
     # request to restore or list a saved session.
     meta_session_source_question = (
         any(marker in text for marker in (
-            "هل تحتاج الى استرجاع", "هل تحتاج استرجاع",
-            "هل يلزم استرجاع", "هل يجب استرجاع",
+            "هل تحتاج إلى استرجاع", "هل تحتاج الى استرجاع",
+            "هل تحتاج استرجاع", "هل يلزم استرجاع",
+            "هل يجب استرجاع", "هل تحتاج إلى استعادة",
             "هل تحتاج الى استعادة", "هل يلزم استعادة",
         ))
         and any(marker in text for marker in (
