@@ -118,6 +118,13 @@ def test_ambiguous_project_followup_inherits_only_named_cyberlab_owner(monkeypat
     memory.state.last_topic = "CyberLab Agent"
     memory.state.last_entity_type = "PROJECT"
     manager = ConversationManager(_NoopOrchestrator(), memory)
+    monkeypatch.setattr(
+        manager_module,
+        "retrieve_for_question",
+        lambda *_args, **_kwargs: {
+            "type": "architecture", "components": [], "current_project_knowledge": True
+        },
+    )
     question = "ما هي الطبقات التي نعمل على تطويرها؟"
     parsed = {
         "intent": Intent.UNCLEAR,

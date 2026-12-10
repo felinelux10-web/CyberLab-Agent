@@ -7037,27 +7037,46 @@ class ConversationManager:
             explicitly_general_scope = any(
                 marker in normalized_question for marker in general_scope_markers
             )
-            # One compound message belongs to the ordinary conversational responder.
-            # Do not inject agent-self or project knowledge because individual items
-            # mention the agent, Python, or project-adjacent vocabulary.
-            self_knowledge = (
-                build_agent_self_knowledge(intent)
-                if intent in _AGENT_SELF_INTENTS
-                and not compound_request
-                and not explicitly_general_scope
-                else None
-            )
             context_domain = str(
                 (parsed or {}).get("conversation_domain") or ""
             ).casefold()
-            is_agent_self_request = (
-                intent in _AGENT_SELF_INTENTS or context_domain == "agent_self"
-            )
             scope_question = " ".join(
                 part for part in (
                     str(user_question or text),
                     str((parsed or {}).get("target") or ""),
                 ) if part
+            )
+            requested_scope = resolve_project_scope(scope_question, intent=intent)
+            knowledge_type = QuestionClassifier.classify(user_question or text)
+            # Capabilities concerning an explicitly external/generic project
+            # are operation-ledger questions, not agent identity descriptions.
+            # They may use capability-history evidence without current-project
+            # source metadata.
+            is_external_capability_request = (
+                intent == Intent.AGENT_CAPABILITIES
+                and knowledge_type == "capability"
+                and requested_scope in {
+                    ProjectScope.EXTERNAL_PROJECT,
+                    ProjectScope.GENERIC_PROJECT,
+                }
+            )
+            is_agent_self_request = (
+                (
+                    intent in _AGENT_SELF_INTENTS
+                    or context_domain == "agent_self"
+                )
+                and not is_external_capability_request
+            )
+            # One compound message belongs to the ordinary conversational responder.
+            # Agent-self questions must not compete with project retrieval, while
+            # external capability-history questions retain their local evidence path.
+            self_knowledge = (
+                build_agent_self_knowledge(intent)
+                if intent in _AGENT_SELF_INTENTS
+                and not is_external_capability_request
+                and not compound_request
+                and not explicitly_general_scope
+                else None
             )
             # Agent-self questions own their response even when their wording
             # mentions "this project" or the CyberLab name. Project retrieval
@@ -7065,7 +7084,7 @@ class ConversationManager:
             project_scope = (
                 "general"
                 if compound_request or explicitly_general_scope or is_agent_self_request
-                else resolve_project_scope(scope_question, intent=intent)
+                else requested_scope
             )
             authorized_project_context = False
 
@@ -7108,7 +7127,6 @@ class ConversationManager:
             # Architecture is a knowledge type too; excluding it silently
             # sent layer questions to generic provider prose.
             project_knowledge = None
-            knowledge_type = QuestionClassifier.classify(user_question or text)
             is_agent_capability_query = (
                 intent == Intent.AGENT_CAPABILITIES or knowledge_type == "capability"
             )

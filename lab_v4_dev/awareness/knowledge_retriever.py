@@ -89,17 +89,11 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
     )
     current_markers = (
         "cyberlab", "cyberlab-agent", "cyberlab agent", "مشروعنا الحالي",
-        "المشروع الحالي", "conversationmanager", "conversation_manager",
+        "مشروعك الحالي", "المشروع الحالي", "conversationmanager", "conversation_manager",
         "intentparser", "intent_parser", "orchestrator", "eventloop",
         "event_loop", "run.py", "كيف تعالج رسالتي",
         "كيف تنتقل الطلبات داخل",
     )
-
-    project_intents = {
-        "project_scan", "project_map", "project_purpose", "project_report",
-        "progress_report", "remaining_work", "architecture", "modules",
-        "execution_flow", "dependency_map", "file_impact", "compare_files",
-    }
 
     if any(marker in q for marker in historical_markers):
         return ProjectScope.HISTORICAL_PROJECT
@@ -108,7 +102,7 @@ def resolve_project_scope(question: str, intent: str | None = None) -> str:
     if any(marker in q for marker in generic_markers):
         return ProjectScope.GENERIC_PROJECT
     if any(marker in q for marker in current_markers) or any(marker in q for marker in (
-        "هذا المشروع", "المشروع الحالي", "هذا النظام", "النظام الحالي",
+        "هذا النظام", "النظام الحالي",
     )):
         return ProjectScope.CURRENT_PROJECT
     if extract_file_paths(q):
