@@ -176,6 +176,26 @@ def test_topic_suggestion_uses_local_social_composer():
     assert "1." in result["text"]
 
 
+def test_generic_topic_suggestion_route_is_local_and_provider_free():
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    decision = manager.finalize_route(
+        parsed={
+            "intent": Intent.PROPOSE_SOLUTION,
+            "target": "",
+            "conversation_domain": "social",
+            "conversation_act": "SOCIAL_FOLLOW_UP",
+            "response_attributes": {"local_social_suggestion": True},
+        },
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "L-SOCIAL"
+    assert decision.provider_allowed is False
+
+
 def test_start_after_local_topic_suggestions_stays_in_local_dialogue():
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     history = [{
