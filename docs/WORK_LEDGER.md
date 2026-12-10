@@ -166,6 +166,48 @@ Checkpoint: `f42cab618ce26f3c931705cbf2787ba8d32d014c`.
 - The focused caller-graph test passed after the correction.
 - Full project suite passed: **1297 tests** with `PYTHONPATH="$PWD" python3 -m pytest -q --ignore=tests/smoke_test.py`.
 
+### 16. Orphaned transcript ownership repair
+
+**Status: COMPLETED on the remote repair branch.**
+
+Commit: `07c3a69f62c1772021d69095e7e88e1df6102810`.
+
+- A legacy dialogue exchange without `session_id` is no longer assigned to the
+  session currently being hydrated.
+- Such records remain available under
+  `dialogue_state.orphaned_transcript_records` with an explicit diagnostic
+  reason instead of being deleted.
+- Regression coverage verifies that an owned SQLite exchange enters the
+  transcript while an anonymous legacy exchange remains outside it.
+- Focused dialogue/archive/report acceptance passed: **90 passed** after the
+  remote branch was synchronized.
+
+### 17. Compound agent-identity classification repair
+
+**Status: COMPLETED on the remote repair branch.**
+
+Commit: `16de1e9b4e154bfaedadf51272f43975cc26d77b`.
+
+- Compound questions about the agent's relationship, membership, interface,
+  or difference from a general model are recognized as agent-self questions.
+- A capability comparison keeps capability intent precedence over the generic
+  identity marker for `وظائف`/`قدرات` wording.
+- Project-architecture negatives such as `ما مكونات CyberLab Agent؟` remain
+  outside the agent-self classifier.
+- Focused agent-self and semantic acceptance passed: **199 passed**.
+
+### 18. Current acceptance checkpoint after the repairs
+
+- P10, runtime audit isolation, project-memory routing, and safe cleanup
+  acceptance: **44 passed**.
+- Full project suite: **1331 passed** with
+  `PYTHONPATH="$PWD" python3 -m pytest -q --ignore=tests/smoke_test.py`.
+- `execution_audit.json` remained unchanged during the focused and full test
+  runs; SHA256: `690befd7316575e5d33459143b0a03dcd0ad0accff1a0a063c41ef7fc2cdfece`.
+- The actual Android/Termux live session database for sessions 73–75 remains
+  unavailable in this environment; those reports still require verification
+  after the user syncs the branch locally.
+
 
 ## Live conversation regression repair — 2026-12-08
 
