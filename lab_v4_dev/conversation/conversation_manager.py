@@ -5429,6 +5429,30 @@ class ConversationManager:
             "لنتحدث محلي", "نتحدث محلي فقط", "محلي فقط", "local only", "offline only",
         ))
         if local_only_request:
+            topic_suggestion = any(marker in normalized for marker in (
+                "ماذا تقترح", "ما تقترح", "ما الذي تقترحه",
+                "ماذا تقترح انت", "اقترح موضوع", "اقترح مواضيع",
+            ))
+            if topic_suggestion:
+                local_only_text = (
+                    "تم تقييد هذه المحادثة بالمسارات المحلية، ولن أستدعي LLM Gateway. "
+                    "الموضوعات التي أستطيع دعمها محليًا هي: "
+                    "1. فهم مسار الطلب والتوجيه داخل CyberLab Agent من ملفات المصدر. "
+                    "2. ذاكرة الحوار والجلسات وكيفية استعادة موضوع سابق من السجل. "
+                    "3. تحليل نتائج الاختبارات أو الأدلة التي توفرها من المشروع. "
+                    "4. إعداد قوائم متطلبات وخطط عامة ثابتة لمشروع إدارة المهام. "
+                    "لا يوجد نموذج لغوي محلي مطبق للمناقشة البرمجية المفتوحة؛ "
+                    "اختر موضوعًا من هذه الموضوعات أو حدّد سؤالًا يمكن إثباته محليًا."
+                )
+                return {
+                    "status": "success",
+                    "intent": Intent.PERSONAL_CHAT,
+                    "text": local_only_text,
+                    "mode": "CHAT",
+                    "source": "local_social",
+                    "local_strategy": "local_only_topic_suggestions",
+                    "executed": False,
+                }
             return {
                 "status": "success",
                 "intent": Intent.PERSONAL_CHAT,
