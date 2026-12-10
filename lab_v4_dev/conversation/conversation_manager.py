@@ -474,6 +474,7 @@ class ConversationManager:
                 "selector_kind": selector_kind,
                 "saved_session_request": bool(saved_session_request),
                 "context_transition": transition.value,
+                "local_only_dialogue": bool(getattr(self, "_local_only_dialogue", False)),
                 **({"clarification_reason": "missing_live_evidence"}
                    if route == "CLARIFY" and live_history_output and not has_live_exchange_evidence else {}),
                 **({
