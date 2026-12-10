@@ -1090,10 +1090,18 @@ class ConversationManager:
         }
 
     @staticmethod
-    def _local_agent_self_answer(intent, question: str, facts: str = "") -> dict:
+    def _local_agent_self_answer(
+        intent,
+        question: str,
+        facts: str = "",
+        response_attributes: dict | None = None,
+    ) -> dict:
         """Answer bounded agent-self questions from the local source manifest."""
         value = str(getattr(intent, "value", intent) or "").casefold()
         normalized = normalize_text(str(question or ""))
+        response_attributes = response_attributes or {}
+        formality = str(response_attributes.get("formality") or "").casefold()
+        tone = str(response_attributes.get("tone") or "").casefold()
         context_source_question = any(marker in normalized for marker in (
             "جلسه محفوظ", "الجلسه المحفوظه", "سياق المحادثه الحالي",
             "اسئلتي السابقه", "مصدر كل معلومه", "عندما تجيبني",
@@ -1129,11 +1137,21 @@ class ConversationManager:
                 "عندما لا تتوفر إجابة محلية بدل الادعاء بأن نموذجًا محليًا يجيب."
             )
         elif value == "agent_identity" and not provider_question:
-            reply = (
-                "أنا CyberLab Agent، التطبيق والوكيل البرمجي الذي يدير دورة الحوار "
-                "وفهم الطلب وتوجيهه داخل هذا المشروع. لستُ اسم نموذج لغوي مستقل؛ "
-                "فاسم الوكيل يصف التطبيق، لا النموذج الذي قد يصوغ بعض الإجابات."
-            )
+            if formality == "colloquial":
+                reply = (
+                    "أنا CyberLab Agent، وكيل برمجي داخل هاد المشروع. كنعاونك نفهم "
+                    "الطلب ونوجّهو للمسار المناسب، وكنوضح غير اللي كتأكدو الشفرة "
+                    "والنتائج الفعلية. أنا اسم التطبيق والوكيل، ماشي اسم نموذج "
+                    "لغوي مستقل."
+                )
+            else:
+                reply = (
+                    "أنا CyberLab Agent، التطبيق والوكيل البرمجي الذي يدير دورة الحوار "
+                    "وفهم الطلب وتوجيهه داخل هذا المشروع. لستُ اسم نموذج لغوي مستقل؛ "
+                    "فاسم الوكيل يصف التطبيق، لا النموذج الذي قد يصوغ بعض الإجابات."
+                )
+            if tone == "warm":
+                reply += " ويمكنني توضيح حدود كل إجابة ومصدرها دون ادعاء غير مثبت."
         elif provider_question or value == "agent_identity":
             reply = (
                 "أنا CyberLab Agent نفسه بوصفه تطبيقًا ووكيلًا برمجيًا، لكن هذا لا "
@@ -7431,7 +7449,10 @@ class ConversationManager:
             # merely to rephrase facts already present in the local manifest.
             if is_agent_self_request and self_knowledge and not compound_request:
                 local_self = self._local_agent_self_answer(
-                    intent, user_question or text, self_knowledge
+                    intent,
+                    user_question or text,
+                    self_knowledge,
+                    response_attributes=(parsed or {}).get("response_attributes") or {},
                 )
                 if isinstance(route_decision, RouteDecision):
                     return self._attach_route_decision(local_self, route_decision)
