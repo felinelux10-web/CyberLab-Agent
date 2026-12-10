@@ -5387,6 +5387,9 @@ class ConversationManager:
         has_local_topic_choices = any(marker in recent_assistant_text for marker in (
             "اختر موضوعا منها", "اختر موضوعًا منها",
             "الموضوعات المثيرة للنقاش", "إليك بعض الموضوعات",
+            "الموضوعات التي أستطيع دعمها محليًا",
+            "اختر موضوعًا من هذه الموضوعات",
+            "اختر موضوعا من هذه الموضوعات",
         ))
         short_start_or_continue = normalized.strip(" .!؟?") in {
             "هيا نبدا", "هيا نبدا اذن", "هيا نبدأ", "هيا نبدأ إذن",
