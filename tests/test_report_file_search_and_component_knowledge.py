@@ -4,7 +4,6 @@ from types import SimpleNamespace
 def test_process_routes_component_question_to_evidence_chat_not_orchestrator(monkeypatch):
     import lab_v4_dev.conversation.conversation_manager as module
     from lab_v4_dev.conversation.conversation_manager import ConversationManager
-from lab_v4_dev.conversation.dialogue_memory import DialogueMemory
     from lab_v4_dev.context.context_store import ContextStore
 
     captured = {}

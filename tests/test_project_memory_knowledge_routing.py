@@ -406,7 +406,10 @@ def test_project_memory_answer_uses_local_evidence_without_provider(monkeypatch)
         ),
     )
     orchestrator = LocalOnlyOrchestrator()
-    manager = ConversationManager(orchestrator, DialogueMemory(orchestrator.context))
+    memory = DialogueMemory(orchestrator.context)
+    memory.state.last_topic = "CyberLab Agent"
+    memory.state.last_entity_type = "PROJECT"
+    manager = ConversationManager(orchestrator, memory)
 
     result = manager.process("اشرح ذاكرة المشروع")
 

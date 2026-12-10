@@ -124,3 +124,8 @@ def test_project_intent_alone_does_not_authorize_current_project():
 def test_named_current_project_markers_still_authorize_current_snapshot():
     assert resolve_project_scope("ما هي طبقات مشروع CyberLab Agent؟") == ProjectScope.CURRENT_PROJECT
     assert resolve_project_scope("ما حالة المشروع الحالي؟") == ProjectScope.CURRENT_PROJECT
+
+
+def test_ambiguous_demonstrative_project_phrase_is_not_current_without_owner():
+    assert resolve_project_scope("ما وظيفة الوكيل في هذا المشروع؟") == ProjectScope.UNKNOWN
+    assert resolve_project_scope("ما وظيفة handle في مشروعك الحالي؟") == ProjectScope.CURRENT_PROJECT
