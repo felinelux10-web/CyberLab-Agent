@@ -1228,7 +1228,7 @@ class ConversationManager:
                 "executed": False,
             }
         return {
-            "status": "unsupported",
+            "status": "needs_clarification",
             "intent": intent,
             "text": (
                 "الوضع المحلي فقط مفعّل لهذه المحادثة، ولم أرسل هذا الطلب إلى "
