@@ -109,11 +109,14 @@ _FACTS = (
     ),
     (
         "LLM Router يقدم تصنيفًا إلى intents محلية أو intents تحتاج مزودًا؛ أما "
-        "LLM Gateway فهو حد طلب/استجابة المزوّد. هذا لا يعني أن كل رسالة حوارية "
-        "تمر حتمًا عبر LLM Router أو أن اسم/نوع المزوّد ثابت.",
+        "LLM Gateway فهو حد طلب/استجابة المزوّد. وفي سجل المزودين الحالي، "
+        "LOCAL مسجل بقيمة None، أي لا يوجد تنفيذ لمزود نموذج لغوي محلي في هذا "
+        "checkout. لا يعني ذلك أن كل مسار محلي يحتاج نموذجًا؛ فبعض الردود "
+        "والاسترجاعات تنفذها قواعد وبيانات محلية.",
         (
             "lab_v4_dev/llm/router.py",
             "lab_v4_dev/llm/gateway.py",
+            "lab_v4_dev/llm/provider_registry.py",
             "lab_v4_dev/config/provider_config.py",
         ),
     ),
