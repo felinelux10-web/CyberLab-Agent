@@ -761,6 +761,45 @@ def session_selector(raw: str) -> dict:
     text = re.sub(r"(?<=ما)(?=كنا\b)", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
 
+    # A question about whether the live dialogue is sufficient is not a
+    # request to restore or list a saved session.
+    meta_session_source_question = (
+        any(marker in text for marker in (
+            "هل تحتاج الى استرجاع", "هل تحتاج استرجاع",
+            "هل يلزم استرجاع", "هل يجب استرجاع",
+            "هل تحتاج الى استعادة", "هل يلزم استعادة",
+        ))
+        and any(marker in text for marker in (
+            "جلسة محفوظة", "الجلسة المحفوظة", "جلسة سابقة",
+        ))
+        and any(marker in text for marker in (
+            "سياق المحادثة الحالية", "المحادثة الحالية يكفي",
+            "اسئلتي السابقة", "مصدر كل معلومة",
+        ))
+    )
+    if meta_session_source_question:
+        return {"kind": "none"}
+
+    # Explicit return to a prior CyberLab investigation is a saved-dialogue
+    # content search, not a project-state question or a generic live continuation.
+    prior_agent_investigation = (
+        any(marker in text for marker in (
+            "التحقيق السابق", "استكمال التحقيق", "استكمل التحقيق",
+            "كنا نحقق", "المشكلات التي كنا نحقق",
+            "اخر مرحله اصلاح", "آخر مرحلة إصلاح",
+            "النقاط التي كنا نحقق", "اخطاء المحادثة والذاكرة والتوجيه",
+        ))
+        and any(marker in text for marker in (
+            "cyberlab", "الوكيل", "المشروع",
+        ))
+    )
+    if prior_agent_investigation:
+        return {
+            "kind": "search",
+            "query": "CyberLab Agent أخطاء المحادثة والذاكرة والتوجيه",
+            "report_mode": "summary",
+        }
+
     # Multi-session summaries must be routed to the saved-session store,
     # not the runtime SESSION_REPORT handler.
     collective_sessions = re.search(
