@@ -1085,7 +1085,9 @@ class ConversationManager:
         normalized = normalize_text(str(question or ""))
         context_source_question = any(marker in normalized for marker in (
             "جلسه محفوظ", "الجلسه المحفوظه", "سياق المحادثه الحالي",
-            "اسئلتي السابقه", "مصدر كل معلومه",
+            "اسئلتي السابقه", "مصدر كل معلومه", "عندما تجيبني",
+            "عندما تجيب", "من يرد علي", "ذاكره محليه",
+            "معرفه المشروع", "مزود خارجي", "مصدر الاجابه",
         ))
         provider_question = any(marker in normalized for marker in (
             "مزود", "مزود الخدمه", "النموذج", "نموذج لغوي",
