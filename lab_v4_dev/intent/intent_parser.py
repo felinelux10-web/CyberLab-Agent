@@ -1707,12 +1707,13 @@ def parse(user_input, *, context_entity: dict | None = None):
         is_general_ai_discussion(user_input)
         and legacy.get("source") != "agent_self_semantics"
         and legacy.get("intent") in {
-        Intent.AGENT_IDENTITY,
-        Intent.AGENT_CAPABILITIES,
-        Intent.AGENT_ARCHITECTURE,
-        Intent.AGENT_EXECUTION_FLOW,
-        Intent.AGENT_LIMITS,
-    }:
+            Intent.AGENT_IDENTITY,
+            Intent.AGENT_CAPABILITIES,
+            Intent.AGENT_ARCHITECTURE,
+            Intent.AGENT_EXECUTION_FLOW,
+            Intent.AGENT_LIMITS,
+        }
+    ):
         legacy["intent"] = Intent.PERSONAL_CHAT
         legacy["target"] = ""
         legacy["semantic_pattern"] = "GENERAL_AI_DISCUSSION"
