@@ -83,6 +83,34 @@ def test_local_only_route_denies_provider_for_project_proposals():
     assert decision.provider_allowed is False
 
 
+def test_local_only_chat_blocks_gateway_even_without_route_decision(monkeypatch):
+    def forbidden_gateway(*_args, **_kwargs):
+        raise AssertionError("local-only dialogue must never invoke the gateway")
+
+    monkeypatch.setattr(manager_module, "gateway_ask", forbidden_gateway)
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    manager._local_only_dialogue = True
+    question = "اقترح لي خارطة عمل عملية لمشروع إدارة المهام اليومية"
+
+    result = manager._handle_chat(
+        question,
+        "CHAT",
+        parsed={
+            "intent": Intent.PROPOSE_SOLUTION,
+            "target": "مشروع إدارة المهام اليومية",
+            "conversation_domain": "project",
+            "conversation_act": "NONE",
+            "response_attributes": {},
+        },
+        user_question=question,
+        history=[],
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_only_template"
+    assert result["provider_used"] is False
+
+
 def test_local_only_roadmap_uses_bounded_template_without_provider():
     result = ConversationManager._local_only_response(
         Intent.PROPOSE_SOLUTION,
