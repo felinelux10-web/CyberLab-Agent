@@ -163,6 +163,38 @@ def test_independent_project_opening_is_answered_locally():
     assert "CyberLab Agent" in result["text"]
 
 
+def test_independent_project_owner_replaces_active_topic_and_preserves_previous_branch():
+    memory = DialogueMemory(ContextStore())
+    memory.state.last_topic = "CyberLab Agent"
+    memory.state.last_entity_type = "PROJECT"
+    memory.state.last_intent = Intent.CYBER_EXPLAIN
+    manager = ConversationManager(_NoopOrchestrator(), memory)
+    question = "أريد أن أعمل على مشروع مستقل جديد لإدارة المهام اليومية."
+    parsed = {
+        "intent": Intent.PERSONAL_CHAT,
+        "target": "مشروع إدارة المهام اليومية",
+        "entity_type": "PROJECT",
+        "conversation_domain": "project",
+        "conversation_act": "SOCIAL_OPENING",
+        "source": "explicit_independent_project",
+    }
+    result = manager._local_social_answer(question, parsed, history=[])
+
+    memory.update(
+        question,
+        result,
+        mode="CHAT",
+        parsed=parsed,
+        context_transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    active = memory.active_context_entity()
+    previous = memory.context_for_topic("CyberLab Agent")
+    assert active["entity"] == "مشروع إدارة المهام اليومية"
+    assert active["entity_type"] == "PROJECT"
+    assert previous is not None
+
+
 def test_topic_suggestion_uses_local_social_composer():
     manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
     result = manager._local_social_answer(
