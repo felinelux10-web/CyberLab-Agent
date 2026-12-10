@@ -84,8 +84,11 @@ def test_live_local_only_project_flow_never_calls_gateway(monkeypatch):
 def test_local_only_preference_is_session_scoped_and_can_be_explicitly_disabled():
     assert ConversationManager._local_only_preference_action("لنتحدث محلي اذن") == "enable"
     assert ConversationManager._local_only_preference_action(
-        "يمكنك استخدام المزود الخارجي"
+        "لا مانع من استخدام المزود الخارجي"
     ) == "disable"
+    assert ConversationManager._local_only_preference_action(
+        "هل يمكنك استخدام المزود الخارجي؟"
+    ) is None
     assert ConversationManager._local_only_preference_action(
         "ما الذي يأتي من مزود خارجي؟"
     ) is None
