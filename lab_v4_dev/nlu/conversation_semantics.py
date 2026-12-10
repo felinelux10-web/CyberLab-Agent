@@ -435,18 +435,30 @@ def classify_agent_self_query(text: str) -> dict | None:
     # A question about whether current dialogue context is sufficient is an
     # agent-memory/limits question, not a command to restore a saved session.
     context_source_question = (
-        any(marker in normalized_raw for marker in (
-            "هل تحتاج الى استرجاع", "هل تحتاج استرجاع",
-            "هل يلزم استرجاع", "هل يجب استرجاع",
-            "هل تحتاج الى استعادة", "هل يلزم استعادة",
-        ))
-        and any(marker in normalized_raw for marker in (
-            "جلسه محفوظ", "الجلسه المحفوظه", "جلسه سابقه",
-        ))
-        and any(marker in normalized_raw for marker in (
-            "سياق المحادثه الحالي", "المحادثه الحاليه يكفي",
-            "اسئلتي السابقه", "مصدر كل معلومه",
-        ))
+        (
+            any(marker in normalized_raw for marker in (
+                "هل تحتاج الى استرجاع", "هل تحتاج استرجاع",
+                "هل يلزم استرجاع", "هل يجب استرجاع",
+                "هل تحتاج الى استعادة", "هل يلزم استعادة",
+            ))
+            and any(marker in normalized_raw for marker in (
+                "جلسه محفوظ", "الجلسه المحفوظه", "جلسه سابقه",
+            ))
+            and any(marker in normalized_raw for marker in (
+                "سياق المحادثه الحالي", "المحادثه الحاليه يكفي",
+                "اسئلتي السابقه", "مصدر كل معلومه",
+            ))
+        )
+        or (
+            any(marker in normalized_raw for marker in (
+                "عندما تجيبني", "عندما تجيب", "من يرد علي",
+                "من يجيب عن رسالتي", "الرد على رسالتي",
+            ))
+            and any(marker in normalized_raw for marker in (
+                "ذاكره محليه", "معرفه المشروع", "مزود خارجي",
+                "مصدر الاجابه", "مصدر الرد",
+            ))
+        )
     )
     if context_source_question:
         return {
