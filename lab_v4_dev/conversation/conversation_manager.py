@@ -235,8 +235,14 @@ class ConversationManager:
         elif intent_value in {"plan", "lab_plan"} and not str(parsed.get("target") or "").strip():
             route = "L-LIVE" if domain != "execution" else "L-EXEC"
         elif intent_value in {"propose_solution", "plan"} and str(parsed.get("target") or "").strip():
-            # A proposal/roadmap is dialogue, not an executable tool request.
-            route = "L-EXEC" if domain == "execution" else "L-LIVE"
+            # Only explicitly conversational roadmaps use the live dialogue route.
+            # Targeted technical proposals remain orchestrator-owned actions.
+            if domain == "execution":
+                route = "L-EXEC"
+            elif response_attributes.get("dialogue_proposal"):
+                route = "L-LIVE"
+            else:
+                route = "P-TOOL"
         elif intent_value == "lab_plan" and str(parsed.get("target") or "").strip():
             route = "P-TOOL"
         elif response_attributes.get("compound_request"):
@@ -3829,6 +3835,20 @@ class ConversationManager:
             chat_history = []
             context_entity = None
             active_branch = None
+
+        normalized_roadmap_request = self._normalize_transition_text(user_input)
+        if (
+            str(getattr(parsed.get("intent"), "value", parsed.get("intent")) or "").casefold()
+                == "propose_solution"
+            and any(marker in normalized_roadmap_request for marker in (
+                "خارطه عمل", "خطه عمل", "خارطه طريق", "roadmap",
+                "خطة للمشروع", "خطه للمشروع",
+            ))
+        ):
+            parsed = dict(parsed or {})
+            attributes = dict(parsed.get("response_attributes") or {})
+            attributes["dialogue_proposal"] = True
+            parsed["response_attributes"] = attributes
 
         # Dialogue-feature engineering discussion is technical context, not
         # a social opener or a request to retrieve the dialogue archive.
