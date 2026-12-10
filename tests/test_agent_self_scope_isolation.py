@@ -84,6 +84,36 @@ def test_context_source_question_is_not_a_saved_session_restore():
     assert session_selector(question)["kind"] == "none"
 
 
+def test_context_source_answer_uses_live_dialogue_rules_without_gateway(monkeypatch):
+    def forbidden_gateway(*_args, **_kwargs):
+        raise AssertionError("context-source questions must be answered locally")
+
+    monkeypatch.setattr(manager_module, "gateway_ask", forbidden_gateway)
+    manager = ConversationManager(_NoopOrchestrator(), DialogueMemory(ContextStore()))
+    question = (
+        "هل تحتاج إلى استرجاع جلسة محفوظة حتى تجيب عن أسئلتي السابقة، "
+        "أم أن سياق المحادثة الحالية يكفي؟ وضح مصدر كل معلومة."
+    )
+    parsed = parse(question)
+    decision = manager.finalize_route(
+        parsed=parsed,
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+    parsed = {**parsed, "route_decision": decision}
+
+    result = manager._handle_chat(
+        question, "CHAT", parsed=parsed, user_question=question, history=[]
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "local_agent_self_knowledge"
+    assert result["provider_used"] is False
+    assert "لا أحتاج إلى استرجاع جلسة محفوظة" in result["text"]
+
+
 def test_memory_versus_provider_question_is_a_local_agent_limits_query():
     question = (
         "عندما تجيبني، ما الذي يأتي من ذاكرتك المحلية ومعرفة المشروع، "
