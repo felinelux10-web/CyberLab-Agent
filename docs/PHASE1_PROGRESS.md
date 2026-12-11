@@ -186,3 +186,19 @@ A repository-tree and caller-graph pass after the previous update established th
 - The helper delegates explicit scopes to `EvidenceRetriever.retrieve`; the retriever validates that the record and embedded session ID match the requested saved session and that its type is `dialogue`.
 - Therefore both `live` and `saved` scopes are integrated. `all_saved` is implemented but no production call site was found in the inspected repository tree; do not treat it as an active cross-session evidence path.
 - Saved-session discovery (`search_sessions`) and selected-session factual evidence retrieval are distinct stages. Discovery ranks candidate sessions; the recall handler retrieves source exchanges only after a selected session is resolved.
+
+
+## Session-selection boundary finding — 2026-12-11
+
+- `ConversationManager.finalize_route` resolves a unique `search` selector with `search_sessions(query, limit=2)`; the sessions handler also searches candidates with `search_sessions(query, limit=5)`.
+- `search_sessions` iterates the complete saved-session index and has no `exclude_session_id` parameter. The ordinary named-topic saved-session search therefore does not, at this API boundary, guarantee exclusion of the current live dialogue.
+- The dedicated `previous_dialogue` selector does pass the current dialogue ID to `get_previous_saved_dialogue(exclude_session_id=...)`. The live EvidenceRetriever also validates an exact live session ID and filters candidate exchanges to that ID. These narrower safeguards do not establish a global saved-search exclusion rule.
+- This is a confirmed contract gap, not yet a reproduced user-visible misselection. Before changing it, test whether the current live dialogue is indexed as a saved dialogue at the moment the selector runs, and define whether explicit user requests may include the current session.
+- In the saved search handler, multiple equally top-scoring sessions trigger clarification; a single top candidate is selected. No cross-session raw-exchange retrieval is used for this selector: the chosen saved session is then queried through `scope="saved"`.
+
+## Topic/workstream representation — schema confirmation
+
+- `dialogue_knowledge.py` assigns extracted `topic_id` from the free-text exchange target (`target or None)); the topic list and repeated-topic clusters are computed inside one session analysis.
+- The active SQLite schema contains canonical `conversation_sessions`, `conversation_messages`, `memory_facts`, and skill/task tables, but no dedicated topic identity, topic appearance, topic relation, or workstream tables were found in `conversation_archive.py` initialization or `schema.sql`.
+- `memory_facts.topic_id` is a provenance attribute for facts, not proof of a durable topic entity/appearance graph. `project_context.py` and the project registry represent active project roots, not a cross-session user workstream graph.
+- The requested project → workstream → topic/task → session → exchange/message structure is therefore not currently represented as a durable first-class relational model. This confirms the design gap; it does not yet justify adding tables until the Phase 2 design specifies minimum entities, identity rules, migration behavior, and provenance constraints.
