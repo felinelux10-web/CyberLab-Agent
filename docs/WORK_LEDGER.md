@@ -361,3 +361,13 @@ Do not reset, stash, delete user files, or switch branches as part of this sync.
 - Confirmed conflicting `execution_audit.json` writers (`core.audit` and `ExecutionAuditStore`); production collision remains to be reproduced locally.
 - No tests were run in this audit. Historical test results in this ledger are not re-attributed to the current head.
 - Next: verify the local branch/status and sensitive-file hashes, reconcile the local `execution_audit.json` modification, inspect actual SQLite/archive contents, and pass the Phase 1 gate before Phase 2 code changes.
+
+ 
+### Phase 1 local verification — 2026-12-11 (user-supplied Termux output)
+
+- Fast-forward-only sync completed on the approved branch; local HEAD now equals remote `63abfb1a821a7a46fc4c10a194e7f06f3517f5d7`.
+- Existing `M execution_audit.json` was preserved; pre-test SHA256 `690befd7316575e5d33459143b0a03dcd0ad0accff1a0a063c41ef7fc2cdfece`.
+- SQLite integrity check returned `ok`; table counts: conversation_sessions 87, conversation_messages 1234, memory_facts 243, memory_events 169, sessions 1172, tasks 46, lessons 2.
+- Database pre-test SHA256: `926de76e1b7a24441aec710cc5538f9b995241a4233234e5041bbe98b4e701b7`.
+- Corrected Phase 1 finding: EvidenceRetriever exists but was not found invoked in inspected Agent/ConversationManager/Orchestrator/project-knowledge live paths; ACTIVE/INTEGRATED remains unproven. Current saved dialogue search calls dialogue_knowledge directly.
+- Phase 1 gate remains open until isolated targeted tests are run and sensitive-file hashes are checked afterward. No test was run by the supplied sync/inspection command.
