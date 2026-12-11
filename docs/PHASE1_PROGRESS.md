@@ -67,14 +67,14 @@ Legacy path: lab_v4/ (not treated as active implementation)
 | Dialogue working memory | DialogueState retains 8 turns; checkpoint retains up to 32 successful and failed exchanges separately | EXISTS; intentionally bounded |
 | Durable transcript | ConversationArchive stores canonical exchanges in SQLite independently of the bounded dialogue snapshot | EXISTS; migration and append integration visible in source |
 | Fact provenance | memory_facts stores speaker, source kind, source session/exchange, evidence message, confidence, status, temporal fields, verification and origin; validate_fact checks source identity | EXISTS; schema and validation code present |
-| Saved dialogue retrieval | session search reads detail/archive/SQLite evidence; dialogue_knowledge ranks source exchanges locally using normalized Arabic tokens, synonyms, BM25 and character similarity | EXISTS; synthetic tests present |
+| Saved dialogue retrieval | session search reads detail/archive/SQLite evidence; dialogue_knowledge ranks source exchanges locally using normalized Arabic tokens, synonyms, BM25 and character similarity | EXISTS and CALLED by session search; synthetic tests present |
 | Speaker/type distinction | knowledge extraction distinguishes user corrections, preferences, constraints, decisions, requests, questions, assistant suggestions, explanations and non-answers | PARTIAL; heuristic classification, not a universal evidence state machine |
 | Topic identity | topic_id is currently derived from free-text target; session analysis builds per-session topic lists and heuristic repeated-topic clusters | PARTIAL; no verified stable cross-session topic registry or taxonomy |
 | Topic relations | dialogue analysis derives some exchange-level relationships; ProjectKnowledgeEntity/Relationship models repository entities and code structure | PARTIAL; no verified durable cross-session topic graph |
 | Project continuity | session checkpoints store goals, progress, decisions, pending tasks, files and next step; recoverable_work_checkpoint validates a concrete goal/next step plus file or execution intent | PARTIAL; checkpoint is session/project-root oriented, not a durable multi-session workstream graph |
 | Project model | project_knowledge models repository AST entities and relationships; project registry tracks active projects | EXISTS for code/project inventory; not equivalent to user workstreams |
 | Session types | session_type and type-specific selectors exist | PARTIAL; one primary type does not fully represent multiple simultaneous session purposes |
-| Provider independence | saved-dialogue evidence retriever is local-only; route decisions gate provider permission | EXISTS in the inspected retrieval path; end-to-end offline behavior not run here |
+| EvidenceRetriever integration | EvidenceRetriever supports live/saved/all_saved scopes, but no call site was found in the inspected live request path; its use by another uninspected module remains possible | EXISTS; ACTIVE/INTEGRATED not proven |\n| Provider independence | dialogue_knowledge's saved-dialogue ranking is local; route decisions gate provider permission | LOCAL retrieval implementation exists; end-to-end offline behavior not run here |
 
 ## Confirmed gaps
 
@@ -136,3 +136,27 @@ Before Phase 2 production changes: reconcile the local cff6f74 / remote a16d05 d
 - Last action: remote read-only source inspection and documentation preparation.
 - Production code/database/archive changes: none.
 - Next step: complete local baseline/data/test-isolation verification, then pass the Phase 1 gate before implementing Phase 2.
+
+
+## Local Termux verification received — 2026-12-11
+
+The user ran the approved fast-forward-only synchronization and read-only SQLite inspection and supplied the complete terminal output.
+
+- Local branch before sync: `cff6f74df3be4e6d117a0c425c108fdf22e2d1fc`.
+- Local branch after sync: `63abfb1a821a7a46fc4c10a194e7f06f3517f5d7`, matching the remote checkpoint.
+- The local `execution_audit.json` modification was preserved across the fast-forward. Git still reports `M execution_audit.json`.
+- SHA256 of the modified local `execution_audit.json` at this checkpoint: `690befd7316575e5d33459143b0a03dcd0ad0accff1a0a063c41ef7fc2cdfece`.
+- SHA256 of local `lab_v4_dev/memory/agent.db`: `926de76e1b7a24441aec710cc5538f9b995241a4233234e5041bbe98b4e701b7`.
+- Read-only SQLite `PRAGMA integrity_check`: `ok`.
+- Observed table counts: conversation_sessions=87, conversation_messages=1234, memory_facts=243, memory_events=169, sessions=1172, tasks=46, lessons=2.
+- No test was run in the supplied command. These hashes are pre-test baselines, not post-test verification.
+
+## Additional source-path correction
+
+The previous draft described EvidenceRetriever as integrated in the live path. Further call-site inspection did not find it invoked by Agent, ConversationManager, Orchestrator, or the inspected project-knowledge execution path. The durable session search currently reaches dialogue_knowledge directly through session_state. Therefore EvidenceRetriever is classified as EXISTS, but its ACTIVE/INTEGRATED status remains unproven. This correction is important: a utility module and tests are not proof that the production conversation route uses it.
+
+## Phase 1 gate update
+
+- Repository identity, approved branch, remote/local SHA equality, preserved dirty-file state, SQLite integrity, and actual table counts are now verified from user-supplied Termux output.
+- The gate remains OPEN for one remaining safety item: isolated targeted tests must be run locally with before/after hashes for `execution_audit.json` and the live database. No test result is inferred from the pre-test baseline.
+- The cross-session topic identity and workstream linkage gaps remain design findings; implementation is deferred until the test-isolation gate is closed.
