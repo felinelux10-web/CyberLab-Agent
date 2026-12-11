@@ -350,3 +350,14 @@ git status --short
 ```
 
 Do not reset, stash, delete user files, or switch branches as part of this sync.
+
+## Phase 1 audit checkpoint — 2026-12-11
+
+- Remote static audit report: `docs/PHASE1_PROGRESS.md`.
+- Remote branch SHA at audit start: `a16d05bf3e94b2cedafca394691a33f1b95a2225`.
+- Remote static inventory and path tracing completed; Phase 1 acceptance gate remains OPEN pending local Termux Git/data/test-isolation verification.
+- No production code, SQLite database, session archive, or runtime audit file was modified by this audit.
+- Confirmed existing raw archive, local evidence retrieval, per-session analysis, fact provenance, and checkpoint primitives; identified missing durable cross-session topic identity and workstream linkage.
+- Confirmed conflicting `execution_audit.json` writers (`core.audit` and `ExecutionAuditStore`); production collision remains to be reproduced locally.
+- No tests were run in this audit. Historical test results in this ledger are not re-attributed to the current head.
+- Next: verify the local branch/status and sensitive-file hashes, reconcile the local `execution_audit.json` modification, inspect actual SQLite/archive contents, and pass the Phase 1 gate before Phase 2 code changes.
