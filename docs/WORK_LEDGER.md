@@ -371,3 +371,15 @@ Do not reset, stash, delete user files, or switch branches as part of this sync.
 - Database pre-test SHA256: `926de76e1b7a24441aec710cc5538f9b995241a4233234e5041bbe98b4e701b7`.
 - Corrected Phase 1 finding: EvidenceRetriever exists but was not found invoked in inspected Agent/ConversationManager/Orchestrator/project-knowledge live paths; ACTIVE/INTEGRATED remains unproven. Current saved dialogue search calls dialogue_knowledge directly.
 - Phase 1 gate remains open until isolated targeted tests are run and sensitive-file hashes are checked afterward. No test was run by the supplied sync/inspection command.
+
+
+## Phase 1 retrieval audit correction and local test gate — 2026-12-11
+
+- User-supplied Termux run at `c77022d69d7c87c010dd4d3c7a6552c0e0b7dff2`: **26 targeted tests passed** (runtime audit isolation, P10 knowledge router contract, project-memory knowledge routing).
+- `execution_audit.json` SHA256 was unchanged before/after: `690befd7316575e5d33459143b0a03dcd0ad0accff1a0a063c41ef7fc2cdfece`.
+- `lab_v4_dev/memory/agent.db` SHA256 was unchanged before/after: `926de76e1b7a24441aec710cc5538f9b995241a4233234e5041bbe98b4e701b7`.
+- The only final local Git modification remained the pre-existing `M execution_audit.json`; it was not overwritten.
+- Corrected the earlier EvidenceRetriever audit claim: live scope is called from ConversationManager via `retrieve_dialogue_evidence(scope="live")`; saved scope is called from `orchestrator_handlers/sessions.py` for factual recall via `scope="saved"`. `all_saved` exists but no production caller was found in the inspected repository tree.
+- The ordinary saved-session topic search calls `search_sessions` without excluding the current session ID. The dedicated previous-dialogue selector does exclude the current ID; the general search contract does not. This is a confirmed boundary gap whose user-visible impact still needs a targeted reproduction.
+- Topic identity remains a free-text target-derived `topic_id` within per-session analysis; no dedicated durable topic/workstream/appearance graph tables were found in the active SQLite schema.
+- Documentation-only commits on the approved branch now record these corrections and the test gate. No production Python, database, archive, or local audit file was modified by these documentation commits.
