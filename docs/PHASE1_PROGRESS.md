@@ -1,0 +1,138 @@
+# Phase 1 Progress — Memory, Retrieval, Topic and Work Continuity Audit
+
+Date: 2026-12-11
+Repository: felinelux10-web/CyberLab-Agent
+Approved branch: work/FRIENDLY-DIALOGUE-REPAIR-01
+Active implementation path: lab_v4_dev/
+Legacy path: lab_v4/ (not treated as active implementation)
+
+## Status
+
+- Remote static source audit: COMPLETED for the files listed below.
+- Local Termux state and runtime database inspection: NOT VERIFIED in this environment.
+- Phase 1 acceptance gate: OPEN. No production Python, database, archive, or runtime data was modified.
+- No tests were run by this audit. Historical test counts in WORK_LEDGER.md are not represented as tests run against the current branch head.
+
+## Baseline and repository state
+
+- Remote branch existence verified.
+- Remote branch SHA at audit start: a16d05bf3e94b2cedafca394691a33f1b95a2225 (commit dated 2026-12-10; message: Recognize the original hamza spelling in context-source session guards).
+- Local Termux SHA reported in the latest prior inspection: cff6f74 (short SHA); it was not independently readable from this environment.
+- The prior Termux inspection reported the remote branch 55 commits ahead of local and a modified execution_audit.json. Local Git status and file hash were not re-read in this audit.
+- docs/WORK_LEDGER.md exists remotely and was last updated 2026-12-08.
+- docs/PHASE1_PROGRESS.md did not exist at the audited remote branch head.
+- No fetch/merge, reset, stash, branch creation, force push, or local file operation was performed.
+
+## Files and components inspected
+
+- lab_v4_dev/core/agent.py
+- lab_v4_dev/conversation/conversation_manager.py
+- lab_v4_dev/conversation/dialogue_memory.py
+- lab_v4_dev/conversation/dialogue_contract.py
+- lab_v4_dev/context/context_store.py
+- lab_v4_dev/core/contracts.py
+- lab_v4_dev/core/project_context.py
+- lab_v4_dev/memory/db.py
+- lab_v4_dev/memory/schema.sql
+- lab_v4_dev/memory/store.py
+- lab_v4_dev/memory/session_state.py
+- lab_v4_dev/memory/conversation_archive.py
+- lab_v4_dev/memory/dialogue_knowledge.py
+- lab_v4_dev/memory/evidence_retriever.py
+- lab_v4_dev/awareness/knowledge_retriever.py
+- lab_v4_dev/awareness/project_knowledge.py
+- lab_v4_dev/project_knowledge/change_planner.py
+- lab_v4_dev/project_knowledge/execution_audit_logger.py
+- lab_v4_dev/project_knowledge/execution_audit_store.py
+- lab_v4_dev/core/audit.py
+- tests/test_project_memory_knowledge_routing.py
+- docs/WORK_LEDGER.md
+
+## Existing storage and execution path
+
+1. Agent.boot creates Database, applies lab_v4_dev/memory/schema.sql, checks SQLite integrity, and creates MemoryStore.
+2. MemoryStore owns Session, TaskHistory, Lessons, and ConversationArchive on the same SQLite connection.
+3. Agent.boot migrates legacy JSON dialogue sessions and structured facts into the SQLite archive using migration markers; source JSON files are documented as retained.
+4. Agent creates DialogueMemory, ContextStore, Orchestrator, and ConversationManager.
+5. Agent.run calls ConversationManager.process with a request-scoped context. After the turn, the new canonical exchange is appended to ConversationArchive for the permitted dialogue routes; dialogue checkpoints are stored separately from work checkpoints.
+6. ConversationManager resolves the selector and final route. Saved-session lookup uses session_state.py; local evidence retrieval uses dialogue_knowledge.py and EvidenceRetriever. Provider composition is separately gated by RouteDecision.
+
+## Existing capabilities and status
+
+| Capability | Finding | Status |
+|---|---|---|
+| Raw dialogue archive | SQLite conversation_sessions and conversation_messages with session/exchange identity, order, speaker, source, topic, metadata and timestamps | EXISTS; integrated in Agent boot/run path |
+| Search index | Optional FTS5 plus SQL LIKE fallback; normalized FTS migration/rebuild path | EXISTS; runtime FTS availability not verified on Termux |
+| Legacy session archive | session_state.json, session_archive.json and per-session detail files; searchable index is unbounded while recent UI view is bounded | EXISTS; local file contents not inspected |
+| Dialogue working memory | DialogueState retains 8 turns; checkpoint retains up to 32 successful and failed exchanges separately | EXISTS; intentionally bounded |
+| Durable transcript | ConversationArchive stores canonical exchanges in SQLite independently of the bounded dialogue snapshot | EXISTS; migration and append integration visible in source |
+| Fact provenance | memory_facts stores speaker, source kind, source session/exchange, evidence message, confidence, status, temporal fields, verification and origin; validate_fact checks source identity | EXISTS; schema and validation code present |
+| Saved dialogue retrieval | session search reads detail/archive/SQLite evidence; dialogue_knowledge ranks source exchanges locally using normalized Arabic tokens, synonyms, BM25 and character similarity | EXISTS; synthetic tests present |
+| Speaker/type distinction | knowledge extraction distinguishes user corrections, preferences, constraints, decisions, requests, questions, assistant suggestions, explanations and non-answers | PARTIAL; heuristic classification, not a universal evidence state machine |
+| Topic identity | topic_id is currently derived from free-text target; session analysis builds per-session topic lists and heuristic repeated-topic clusters | PARTIAL; no verified stable cross-session topic registry or taxonomy |
+| Topic relations | dialogue analysis derives some exchange-level relationships; ProjectKnowledgeEntity/Relationship models repository entities and code structure | PARTIAL; no verified durable cross-session topic graph |
+| Project continuity | session checkpoints store goals, progress, decisions, pending tasks, files and next step; recoverable_work_checkpoint validates a concrete goal/next step plus file or execution intent | PARTIAL; checkpoint is session/project-root oriented, not a durable multi-session workstream graph |
+| Project model | project_knowledge models repository AST entities and relationships; project registry tracks active projects | EXISTS for code/project inventory; not equivalent to user workstreams |
+| Session types | session_type and type-specific selectors exist | PARTIAL; one primary type does not fully represent multiple simultaneous session purposes |
+| Provider independence | saved-dialogue evidence retriever is local-only; route decisions gate provider permission | EXISTS in the inspected retrieval path; end-to-end offline behavior not run here |
+
+## Confirmed gaps
+
+1. Stable topic identity is not implemented as a durable first-class cross-session entity. topic_id can be a text target; a text value is not a stable topic identifier.
+2. Topic appearances and topic taxonomy are not independently persisted as a durable graph with source message/exchange links. Existing per-session analysis and repeated-topic clustering are useful primitives, not the full requested model.
+3. Cross-session project/workstream ownership is not proven. Existing work checkpoints capture progress fields, but no durable workstream identity was found linking multiple sessions, topics, and tasks under one project lifecycle.
+4. The current work checkpoint can synthesize next_step as a generic continuation label after successful execution. That must not be confused with a user-approved next step.
+5. Session search has a general search_sessions API without an exclude_session_id parameter. Some previous-dialogue selection paths explicitly exclude the live session, but default historical exclusion is not universal at the search API boundary.
+6. DialogueMemory is intentionally non-persistent and bounded; durability depends on Agent's checkpoint and SQLite append path. Failures in either handoff need explicit integration coverage.
+7. The distinction between a discussion, a suggestion, an accepted decision, an executed task, and a verified test result exists in fragments across knowledge classification and work checkpoint fields; it is not yet one consistent lifecycle contract.
+
+## Data safety finding: execution_audit.json
+
+- core.audit.emit_event reads and appends structured audit records, then writes through its atomic writer.
+- ExecutionAuditLogger defaults to fresh=True, initializes an empty in-memory list, and ExecutionAuditStore.save replaces the configured file with write_text.
+- The two writers use incompatible record schemas: timestamp/event/source/context/details versus event/data.
+- change_planner imports and uses ExecutionAuditLogger for simulation events.
+- This is a confirmed conflicting-writer design and a potential logical data-loss / mixed-schema / non-atomic-write risk. The exact production CWD, actual same-file collision, and causal link to the locally modified audit file remain unverified.
+- Both paths contain CYBERLAB_TEST_RUNTIME_DIR handling, but no end-to-end test proving the two writers cannot overwrite one another was run in this audit.
+
+## Proposed minimal repair design (subject to Phase 1 local gate)
+
+1. Preserve ConversationArchive as the canonical raw-message store and keep legacy JSON checkpoints readable and non-destructively migratable.
+2. Reuse existing provenance-aware memory_facts and dialogue_knowledge extraction; do not create a second raw archive or a second general-purpose memory engine.
+3. If runtime/schema inspection confirms the gap, add the smallest additive topic identity/appearance/relation records to the existing SQLite archive. Topic identity, each appearance, and classification must be separate concepts; every appearance must retain source session, exchange and message provenance. Use deterministic, conservative matching and explicit unresolved/ambiguous states; do not merge by broad word similarity alone.
+4. Extend the existing project/work checkpoint model with stable project/workstream/task identity and cross-session evidence links only after confirming that current project registry and checkpoint files cannot express these relations safely.
+5. Represent task lifecycle explicitly: discussed, suggested, approved, started, completed, tested, failed, unresolved. A generated or inferred next step must remain a suggestion unless the user approved it.
+6. Keep search, evidence presentation, user confirmation, and context activation separate. Historical search must not activate a saved session; saved-dialogue search should exclude the live session by default unless explicitly requested.
+7. Keep evidence retrieval local-first. Provider use may improve wording only when the final route allows it and must not replace local source evidence.
+8. Unify audit ownership before running mutation-heavy tests: one canonical writer/path/schema with atomic persistence and regression coverage for mixed callers. Preserve existing records during any migration.
+
+## Expected files to change only if the local audit confirms necessity
+
+- lab_v4_dev/memory/conversation_archive.py — additive topic/workstream provenance persistence only if no suitable existing representation exists.
+- lab_v4_dev/memory/dialogue_knowledge.py — topic extraction/identity matching and appearance ranking using existing raw exchanges.
+- lab_v4_dev/memory/evidence_retriever.py — historical scope and live-session exclusion contract if not already enforceable at caller boundary.
+- lab_v4_dev/memory/session_state.py — integrate project/workstream checkpoints and selector behavior without replacing existing JSON records.
+- lab_v4_dev/core/agent.py — lifecycle persistence handoff only if tests show a missing/incorrect integration.
+- lab_v4_dev/conversation/conversation_manager.py — narrow routing/confirmation corrections only; no broad rewrite.
+- lab_v4_dev/core/audit.py, lab_v4_dev/project_knowledge/execution_audit_store.py, lab_v4_dev/project_knowledge/execution_audit_logger.py, lab_v4_dev/project_knowledge/change_planner.py — unify the two audit writers if caller/path verification confirms same-file ownership.
+- Focused tests under tests/ for topic identity, source provenance, workstream continuity, route activation boundaries, and audit writer interaction.
+
+## Tests and evidence
+
+- No tests were executed during this remote static audit.
+- tests/test_project_memory_knowledge_routing.py exists and includes saved-dialogue multi-store search coverage, including partial archive reconciliation and exclusion of system-only history.
+- WORK_LEDGER.md reports prior historical full-suite and focused test results, including a 1331-test run, but that result is not independently tied here to the current remote head a16d05bf3e94b2cedafca394691a33f1b95a2225.
+- The exact local SQLite schema/data, real sessions 72–75, Android runtime, FTS5 availability, actual audit-file contents, and post-test hashes remain unverified in this environment.
+
+## Phase 1 acceptance gate
+
+Remote source inventory and static path tracing are substantially complete. The gate remains OPEN because the local working tree and sensitive-file baseline cannot be re-read here, the actual Termux database/archive contents are unavailable, and no isolated test run was performed against the current branch state.
+
+Before Phase 2 production changes: reconcile the local cff6f74 / remote a16d05 divergence using the approved fast-forward-only procedure after preserving and accounting for the local execution_audit.json modification; verify the current local/remote SHA and Git status; capture hashes of sensitive files; inspect actual SQLite tables/indexes and session/archive counts; then run only isolated targeted tests and confirm audit/archive hashes remain unchanged.
+
+## Last verified point
+
+- Remote branch head at audit start: a16d05bf3e94b2cedafca394691a33f1b95a2225.
+- Last action: remote read-only source inspection and documentation preparation.
+- Production code/database/archive changes: none.
+- Next step: complete local baseline/data/test-isolation verification, then pass the Phase 1 gate before implementing Phase 2.
