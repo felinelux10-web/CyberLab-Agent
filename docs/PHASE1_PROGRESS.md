@@ -74,7 +74,7 @@ Legacy path: lab_v4/ (not treated as active implementation)
 | Project continuity | session checkpoints store goals, progress, decisions, pending tasks, files and next step; recoverable_work_checkpoint validates a concrete goal/next step plus file or execution intent | PARTIAL; checkpoint is session/project-root oriented, not a durable multi-session workstream graph |
 | Project model | project_knowledge models repository AST entities and relationships; project registry tracks active projects | EXISTS for code/project inventory; not equivalent to user workstreams |
 | Session types | session_type and type-specific selectors exist | PARTIAL; one primary type does not fully represent multiple simultaneous session purposes |
-| EvidenceRetriever integration | EvidenceRetriever supports live/saved/all_saved scopes, but no call site was found in the inspected live request path; its use by another uninspected module remains possible | EXISTS; ACTIVE/INTEGRATED not proven |\n| Provider independence | dialogue_knowledge's saved-dialogue ranking is local; route decisions gate provider permission | LOCAL retrieval implementation exists; end-to-end offline behavior not run here |
+| EvidenceRetriever integration | Explicitly scoped live retrieval is called by ConversationManager through retrieve_dialogue_evidence(scope="live") in the live history/evidence path; dialogue_knowledge delegates explicit scopes to EvidenceRetriever. The saved-session search_sessions path separately ranks saved session content, while EvidenceRetriever also implements saved/all_saved scopes. | EXISTS; live integration CONFIRMED; saved/all_saved production call-site coverage still requires caller-graph verification |\n| Provider independence | dialogue_knowledge's saved-dialogue ranking is local; route decisions gate provider permission | LOCAL retrieval implementation exists; end-to-end offline behavior not run here |
 
 ## Confirmed gaps
 
@@ -153,10 +153,26 @@ The user ran the approved fast-forward-only synchronization and read-only SQLite
 
 ## Additional source-path correction
 
-The previous draft described EvidenceRetriever as integrated in the live path. Further call-site inspection did not find it invoked by Agent, ConversationManager, Orchestrator, or the inspected project-knowledge execution path. The durable session search currently reaches dialogue_knowledge directly through session_state. Therefore EvidenceRetriever is classified as EXISTS, but its ACTIVE/INTEGRATED status remains unproven. This correction is important: a utility module and tests are not proof that the production conversation route uses it.
+Correction to the earlier correction: targeted call-site tracing at branch head c77022d found a real live-path invocation. ConversationManager calls retrieve_dialogue_evidence(..., scope="live") in its live dialogue-history/evidence path (conversation_manager.py around line 5872); dialogue_knowledge.retrieve_dialogue_evidence delegates every explicit scope to EvidenceRetriever.retrieve. EvidenceRetriever._retrieve_live then combines the exact-session live snapshot with exact-session SQLite search/read_context evidence, ranks it through _retrieve_dialogue_evidence_core, and attaches evidence_scope/source_session_id provenance. Therefore live EvidenceRetriever integration is CONFIRMED. The saved-session search_sessions path is a separate session-level candidate-ranking mechanism that reads exact-session detail/legacy/SQLite content; EvidenceRetriever's saved and all_saved scopes exist, but this audit has not yet established that those two scopes are called by the ordinary saved-session selector path. The earlier claim that no live call site was found was incorrect and must not be used as a basis for Phase 2 design.
 
 ## Phase 1 gate update
 
 - Repository identity, approved branch, remote/local SHA equality, preserved dirty-file state, SQLite integrity, and actual table counts are now verified from user-supplied Termux output.
 - The gate remains OPEN for one remaining safety item: isolated targeted tests must be run locally with before/after hashes for `execution_audit.json` and the live database. No test result is inferred from the pre-test baseline.
 - The cross-session topic identity and workstream linkage gaps remain design findings; implementation is deferred until the test-isolation gate is closed.
+
+
+## Isolated test and sensitive-data gate — 2026-12-11
+
+User-supplied Termux output confirms the following on the approved branch:
+
+- Fast-forward sync completed to local HEAD `c77022d69d7c87c010dd4d3c7a6552c0e0b7dff2`.
+- Targeted tests: `tests/test_execution_audit_store_runtime_isolation.py`, `tests/test_p10_knowledge_router_contract.py`, and `tests/test_project_memory_knowledge_routing.py`: **26 passed in 5.95s**.
+- `execution_audit.json` SHA256 remained `690befd7316575e5d33459143b0a03dcd0ad0accff1a0a063c41ef7fc2cdfece` before and after.
+- `lab_v4_dev/memory/agent.db` SHA256 remained `926de76e1b7a24441aec710cc5538f9b995241a4233234e5041bbe98b4e701b7` before and after.
+- Final Git status remained only `M execution_audit.json`; the pre-existing local modification was preserved.
+- The isolated test/data-protection gate is **PASSED**. This is not a full-suite result and does not by itself close all Phase 1 design/audit questions.
+
+## Updated Phase 1 status
+
+The Termux baseline, SQLite integrity check, targeted test isolation, and sensitive-file hash checks are now verified. The remaining Phase 1 work is the caller-graph and schema-level verification needed to distinguish (a) session discovery, (b) exchange-level evidence retrieval, (c) evidence validation, and (d) context activation. In particular, confirm which ordinary saved-session paths invoke EvidenceRetriever's `saved`/`all_saved` scopes, how the current-session boundary is enforced, and whether topic/workstream identity is durably represented before proposing schema changes. No production code change is authorized by these findings alone.
