@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from lab_v4_dev.core import audit
 from lab_v4_dev.project_knowledge.execution_audit_logger import (
     ExecutionAuditLogger,
 )
@@ -19,7 +20,10 @@ def test_default_store_uses_test_runtime_directory(tmp_path, monkeypatch):
     store.save([{"event": "isolated"}])
 
     assert store.path == runtime_dir / "execution_audit.json"
-    assert store.path.exists()
+    records = store.load()
+    assert records[0]["event"] == "isolated"
+    assert records[0]["source"] == "execution_audit_logger"
+    assert records[0]["details"] == {}
     assert not (tmp_path / "execution_audit.json").exists()
 
 
@@ -31,12 +35,12 @@ def test_explicit_store_path_is_not_redirected(tmp_path, monkeypatch):
     monkeypatch.setenv("CYBERLAB_TEST_RUNTIME_DIR", str(runtime_dir))
 
     store = ExecutionAuditStore(path=explicit_path)
-    store.save([{"event": "explicit"}])
+    store.save([{"event": "explicit", "data": {"preserve": True}}])
 
     assert store.path == explicit_path
-    assert json.loads(explicit_path.read_text(encoding="utf-8")) == [
-        {"event": "explicit"}
-    ]
+    records = json.loads(explicit_path.read_text(encoding="utf-8"))
+    assert records[0]["event"] == "explicit"
+    assert records[0]["details"] == {"preserve": True}
     assert not (runtime_dir / "execution_audit.json").exists()
 
 
@@ -72,10 +76,12 @@ def test_p10_factory_does_not_overwrite_project_audit_during_tests(
     assert original_audit.read_text(encoding="utf-8") == original_content
     runtime_audit = runtime_dir / "execution_audit.json"
     assert runtime_audit.exists()
-    assert isinstance(json.loads(runtime_audit.read_text(encoding="utf-8")), list)
+    runtime_records = json.loads(runtime_audit.read_text(encoding="utf-8"))
+    assert runtime_records
+    assert all("timestamp" in item and "details" in item for item in runtime_records)
 
 
-def test_logger_default_path_is_redirected_but_explicit_path_is_preserved(
+def test_logger_appends_without_resetting_existing_audit_records(
     tmp_path, monkeypatch
 ):
     runtime_dir = tmp_path / "runtime"
@@ -83,14 +89,26 @@ def test_logger_default_path_is_redirected_but_explicit_path_is_preserved(
     monkeypatch.setenv("CYBERLAB_TEST_RUNTIME_DIR", str(runtime_dir))
     monkeypatch.chdir(tmp_path)
 
+    audit.emit_event(
+        "pre-existing",
+        source="core_audit",
+        details={"keep": True},
+    )
     logger = ExecutionAuditLogger()
-    logger.record("test-event", {"ok": True})
+    logger.record("simulation", {"plan": "safe"})
 
-    assert (runtime_dir / "execution_audit.json").exists()
-    assert not (tmp_path / "execution_audit.json").exists()
+    records = ExecutionAuditStore().load()
+    assert [item["event"] for item in records] == ["pre-existing", "simulation"]
+    assert records[0]["details"] == {"keep": True}
+    assert records[1]["source"] == "execution_audit_logger"
+    assert records[1]["details"] == {"plan": "safe"}
+    assert all(
+        {"timestamp", "event", "source", "context", "details"} <= set(item)
+        for item in records
+    )
 
 
-def test_default_path_remains_project_relative_without_test_runtime(
+def test_default_path_is_repository_rooted_even_when_cwd_changes(
     tmp_path, monkeypatch
 ):
     monkeypatch.delenv("CYBERLAB_TEST_RUNTIME_DIR", raising=False)
@@ -98,5 +116,6 @@ def test_default_path_remains_project_relative_without_test_runtime(
 
     store = ExecutionAuditStore()
 
-    # Preserve the original relative-path behavior outside the test runtime.
-    assert store.path == Path("execution_audit.json")
+    assert store.path == Path(audit.AUDIT_FILE)
+    assert store.path.is_absolute()
+    assert store.path != tmp_path / "execution_audit.json"
