@@ -656,3 +656,163 @@ def test_relevant_skill_requires_a_positive_success_majority():
 
     archive.record_skill_run(skill_id, success=False, notes="verification failed")
     assert archive.search_relevant_skills("archive export") == []
+
+
+
+def test_topic_identity_is_stable_only_for_exact_normalized_labels():
+    from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
+    assert topic_id_for_label("الفن التشكيلي") == topic_id_for_label(
+        "الفن التشكِيلي"
+    )
+    assert topic_id_for_label("الفن التشكيلي") != topic_id_for_label(
+        "فن تشكيلي"
+    )
+
+
+def test_append_exchange_persists_topic_appearance_with_exact_user_provenance():
+    from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
+    archive = make_archive()
+    archive.append_exchange(
+        session_id="topic-session-a",
+        exchange_id="topic-exchange-1",
+        exchange_index=1,
+        topic="الفن التشكيلي",
+        user_text="ناقشنا الفن التشكيلي وتقنيات بناء السطح.",
+        assistant_text="يمكننا متابعة تقنيات بناء السطح.",
+    )
+
+    results = archive.search_topics("الفن التشكيلي")
+    assert len(results) == 1
+    topic_id = topic_id_for_label("الفن التشكيلي")
+    assert results[0]["topic_id"] == topic_id
+    assert results[0]["identity_status"] == "resolved"
+    assert results[0]["appearance_count"] == 1
+
+    history = archive.get_topic_history(topic_id)
+    assert history["topic"]["canonical_label"] == "الفن التشكيلي"
+    appearance = history["appearances"][0]
+    assert appearance["session_id"] == "topic-session-a"
+    assert appearance["exchange_id"] == "topic-exchange-1"
+    assert appearance["source_speaker"] == "user"
+    assert appearance["classification"] == "explicit"
+    assert appearance["evidence_speaker"] == "user"
+    assert "ناقشنا الفن التشكيلي" in appearance["evidence_text"]
+
+
+def test_contextual_topic_appearance_is_not_promoted_to_explicit_identity():
+    from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
+    archive = make_archive()
+    archive.append_exchange(
+        session_id="topic-session-context",
+        exchange_id="topic-context-1",
+        exchange_index=1,
+        topic="النقش البارز",
+        user_text="أكمل من النقطة السابقة دون إعادة تسمية الموضوع.",
+        assistant_text="نستأنف من النقطة السابقة.",
+    )
+
+    history = archive.get_topic_history(topic_id_for_label("النقش البارز"))
+    assert history["topic"]["identity_status"] == "candidate"
+    assert history["appearances"][0]["classification"] == "contextual"
+    assert history["appearances"][0]["confidence"] == 0.65
+
+
+def test_topic_relation_requires_both_labels_and_explicit_user_relation_evidence():
+    import pytest
+    from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
+    archive = make_archive()
+    archive.append_exchange(
+        session_id="topic-relation-session",
+        exchange_id="topic-a",
+        exchange_index=1,
+        topic="الفن التشكيلي",
+        user_text="ناقشنا الفن التشكيلي.",
+        assistant_text="سجلت الموضوع.",
+    )
+    archive.append_exchange(
+        session_id="topic-relation-session",
+        exchange_id="topic-b",
+        exchange_index=2,
+        topic="النقش البارز",
+        user_text="ناقشنا النقش البارز.",
+        assistant_text="سجلت الموضوع.",
+    )
+    archive.append_exchange(
+        session_id="topic-relation-session",
+        exchange_id="topic-relation-evidence",
+        exchange_index=3,
+        topic="الفن التشكيلي",
+        user_text="العلاقة بين الفن التشكيلي والنقش البارز واضحة في بناء السطح.",
+        assistant_text="فهمت العلاقة التي حددتها.",
+    )
+    evidence = archive.conn.execute(
+        """SELECT id FROM conversation_messages
+           WHERE session_id=? AND exchange_id=? AND speaker='user'""",
+        ("topic-relation-session", "topic-relation-evidence"),
+    ).fetchone()
+
+    relation_id = archive.record_topic_relation(
+        source_topic_id=topic_id_for_label("الفن التشكيلي"),
+        target_topic_id=topic_id_for_label("النقش البارز"),
+        relation_type="related_to",
+        session_id="topic-relation-session",
+        exchange_id="topic-relation-evidence",
+        evidence_message_id=evidence["id"],
+        confidence=0.95,
+        status="confirmed",
+    )
+    assert relation_id > 0
+
+    unrelated = archive.conn.execute(
+        """SELECT id FROM conversation_messages
+           WHERE session_id=? AND exchange_id=? AND speaker='user'""",
+        ("topic-relation-session", "topic-a"),
+    ).fetchone()
+    with pytest.raises(ValueError, match="both exact topic labels"):
+        archive.record_topic_relation(
+            source_topic_id=topic_id_for_label("الفن التشكيلي"),
+            target_topic_id=topic_id_for_label("النقش البارز"),
+            relation_type="related_to",
+            session_id="topic-relation-session",
+            exchange_id="topic-a",
+            evidence_message_id=unrelated["id"],
+            confidence=0.95,
+            status="confirmed",
+        )
+
+
+def test_topic_appearance_backfill_is_idempotent_for_existing_sqlite_messages():
+    archive = make_archive()
+    archive.conn.execute(
+        """INSERT INTO conversation_sessions
+           (session_id,title,created_at,updated_at) VALUES (?,?,?,?)""",
+        ("topic-backfill-session", "Topic backfill", "2026-12-01", "2026-12-01"),
+    )
+    archive.conn.execute(
+        """INSERT INTO conversation_messages
+           (session_id,exchange_id,exchange_index,speaker,content,source,intent,
+            topic,metadata_json,created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (
+            "topic-backfill-session", "topic-backfill-exchange", 4, "user",
+            "تحدثنا عن علم الفلك والمجرات.", "legacy", "personal_chat",
+            "علم الفلك", "{}", "2026-12-01",
+        ),
+    )
+    archive.conn.commit()
+
+    first = archive.migrate_dialogue_topic_appearances()
+    second = archive.migrate_dialogue_topic_appearances()
+
+    assert first == {
+        "already_migrated": False,
+        "imported_appearances": 1,
+    }
+    assert second == {
+        "already_migrated": True,
+        "imported_appearances": 0,
+    }
