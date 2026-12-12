@@ -476,7 +476,8 @@ def extract_exchange_knowledge(
                     }
                     for fact in _extract_structured_facts(sentence)
                 ],
-                "topic_id": topic_id_for_label(target) if target else None,
+                "topic_id": target or None,
+                "topic_identity_id": topic_id_for_label(target) if target else None,
                 "topic_label": target or None,
                 "concept_links": [target] if target else [],
                 "temporal_order": [int(exchange_index or 0) + 1, sentence_index],
@@ -910,11 +911,18 @@ def analyze_dialogue_session(data: dict) -> dict:
                 }
                 matched_prior_by_predicate = {}
                 for prior in reversed(previous_user_facts):
-                    same_topic = (
-                        not item.get("topic_id")
-                        or not prior.get("topic_id")
-                        or item.get("topic_id") == prior.get("topic_id")
-                    )
+                    current_topic_identity = item.get("topic_identity_id")
+                    prior_topic_identity = prior.get("topic_identity_id")
+                    if current_topic_identity and prior_topic_identity:
+                        same_topic = current_topic_identity == prior_topic_identity
+                    else:
+                        current_topic_label = item.get("topic_label") or item.get("topic_id")
+                        prior_topic_label = prior.get("topic_label") or prior.get("topic_id")
+                        same_topic = (
+                            not current_topic_label
+                            or not prior_topic_label
+                            or current_topic_label == prior_topic_label
+                        )
                     if not same_topic:
                         continue
                     prior_predicates = {
