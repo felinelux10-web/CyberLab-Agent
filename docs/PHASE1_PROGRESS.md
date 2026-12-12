@@ -202,3 +202,49 @@ A repository-tree and caller-graph pass after the previous update established th
 - The active SQLite schema contains canonical `conversation_sessions`, `conversation_messages`, `memory_facts`, and skill/task tables, but no dedicated topic identity, topic appearance, topic relation, or workstream tables were found in `conversation_archive.py` initialization or `schema.sql`.
 - `memory_facts.topic_id` is a provenance attribute for facts, not proof of a durable topic entity/appearance graph. `project_context.py` and the project registry represent active project roots, not a cross-session user workstream graph.
 - The requested project → workstream → topic/task → session → exchange/message structure is therefore not currently represented as a durable first-class relational model. This confirms the design gap; it does not yet justify adding tables until the Phase 2 design specifies minimum entities, identity rules, migration behavior, and provenance constraints.
+
+
+## Implementation follow-through — 2026-12-12
+
+**Current branch:** `work/FRIENDLY-DIALOGUE-REPAIR-01`  
+**Verified source SHA:** `3d6abd24b7416b14708cead0c76fefffac6c2e55`  
+**CI at this SHA:** full suite **1383 passed**; dialogue regressions **664 passed**. Both jobs completed successfully.
+
+### Changes now implemented
+
+1. **Saved-session discovery boundary**
+   - `search_sessions` accepts an optional exact `exclude_session_id`.
+   - The live dialogue owner is excluded in both route finalization and the saved-session restore handler.
+   - Exclusion occurs before candidate content loading and ranking.
+   - General session listing and searches that do not request this exclusion retain their existing behavior.
+
+2. **Execution audit ownership**
+   - `ExecutionAuditStore` resolves its default path through the canonical `core.audit` path resolver, rather than the process working directory.
+   - Logger writes append through the canonical event writer; a fresh per-plan logger no longer truncates the durable journal.
+   - Legacy `event/data` records are normalized on read without dropping their payload. The original missing timestamp is explicitly represented as unknown.
+   - Compatibility `save` merges records through the atomic writer instead of replacing the journal.
+   - Runtime-isolation tests verify that test writes do not touch the repository audit file.
+
+3. **Durable topic identity and evidence**
+   - Added `dialogue_topics`, `dialogue_topic_appearances`, and `dialogue_topic_relations`.
+   - Topic IDs are deterministic from conservative orthographic normalization; no fuzzy matching or synonym merging is used.
+   - Each appearance points to its source user message and records explicit versus contextual classification and confidence.
+   - A one-time SQLite backfill imports existing user-message topic labels.
+   - Topic relations require both topic labels and an explicit relation marker in the cited user message.
+   - Legacy `topic_id` labels remain intact; stable IDs are exposed separately as `topic_identity_id`.
+
+4. **Project workstream continuity**
+   - Added `workstreams`, `workstream_sessions`, `workstream_tasks`, and `workstream_task_events`.
+   - Executed work checkpoints can create candidate workstream links carrying the raw request and the saved work-checkpoint ID, without inserting work-only turns into the dialogue transcript.
+   - Candidate identity is project-scoped and exact-label based. It is not confirmed merely because two sessions have similar wording.
+   - Explicit requests such as “تابع نفس العمل” resolve a single candidate/confirmed workstream, restore only its recoverable checkpoint, and never execute the saved next step.
+   - Ambiguous candidates produce clarification rather than an automatic choice.
+   - Confirmation is recorded only after the explicit user continuation exchange is archived.
+   - Task states distinguish discussed, suggested, approved, started, completed, tested, failed, and unresolved. Approval/start require user evidence naming the task; completion requires an executed successful checkpoint; testing requires passing test evidence; failure requires failure evidence.
+   - Workstream schema migrations preserve earlier experimental rows while allowing checkpoint-only evidence without synthetic dialogue messages.
+
+### Local runtime gate still open
+
+CI verifies the code contracts and isolated SQLite behavior; it does **not** verify the user's current Termux database or filesystem. After this branch is synchronized, the remaining acceptance work is to replay the actual saved session 72 and session 75 against the local database, verify SQLite-only orphan recovery, exercise the project-memory and art-topic recall prompts without provider dependence, and measure the phone-cleaner effects against the accessible Termux filesystem. Provider HTTP 401 remains a separate credential/runtime issue and is not claimed fixed by these local-first changes.
+
+No broad `ConversationManager.process` refactor was included. No local Termux database or user audit file was accessed by these remote CI changes.
