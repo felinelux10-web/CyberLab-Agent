@@ -1672,7 +1672,7 @@ def test_dialogue_knowledge_keeps_legacy_topic_label_and_adds_stable_identity():
 
     variant = deepcopy(original)
     variant["dialogue_state"]["exchange_archive"][0]["target"] = (
-        "تنفيذ لوحة بالجبس"
+        "تنفيذ لوحه بالجبس"
     )
     variant_analysis = analyze_dialogue_session(variant)
     variant_record = variant_analysis["user_information"][0]
@@ -1681,5 +1681,5 @@ def test_dialogue_knowledge_keeps_legacy_topic_label_and_adds_stable_identity():
     assert original_record["topic_identity_id"] == topic_id_for_label(
         "تنفيذ لوحة بالجبس"
     )
-    assert variant_record["topic_id"] == original_record["topic_id"]
+    assert variant_record["topic_id"] != original_record["topic_id"]
     assert variant_record["topic_identity_id"] == original_record["topic_identity_id"]
