@@ -448,6 +448,7 @@ class WorkstreamStore:
         session_id: str,
         exchange_id: str,
         evidence_message_id: int | None = None,
+        work_checkpoint_session_id: str | None = None,
         verification_kind: str | None = None,
         notes: str = "",
     ) -> bool:
@@ -458,15 +459,55 @@ class WorkstreamStore:
             raise ValueError("unsupported task lifecycle status")
         if actor not in {"user", "assistant", "system"}:
             raise ValueError("unsupported task transition actor")
-        source = self._source_message(
-            session_id=session_id,
-            exchange_id=exchange_id,
-            evidence_message_id=evidence_message_id,
-            speaker=actor if actor in {"user", "assistant"} else None,
-        )
-        speaker = str(source["speaker"] or "")
-        if actor in {"user", "assistant"} and speaker != actor:
-            raise ValueError("task transition actor must match source message speaker")
+
+        checkpoint_id = str(work_checkpoint_session_id or "").strip()
+        if checkpoint_id:
+            if actor != "system" or evidence_message_id is not None:
+                raise ValueError("work-checkpoint evidence is reserved for system outcome transitions")
+            from lab_v4_dev.memory.session_state import get_session_by_id
+            checkpoint = get_session_by_id(checkpoint_id)
+            if (
+                not isinstance(checkpoint, dict)
+                or str(checkpoint.get("session_type") or "").casefold() != "work"
+            ):
+                raise ValueError("workstream transition requires an existing work checkpoint")
+            context = checkpoint.get("context_state") or {}
+            if not isinstance(context, dict):
+                context = {}
+            outcome = context.get("last_result") or {}
+            if not isinstance(outcome, dict):
+                outcome = {}
+            source = {
+                "speaker": "system",
+                "content": json.dumps(outcome, ensure_ascii=False),
+                "metadata_json": json.dumps(outcome, ensure_ascii=False),
+            }
+            source_id = None
+            evidence_kind = "work_checkpoint"
+            event_session_id = checkpoint_id
+            event_exchange_id = checkpoint_id
+            metadata = outcome
+        else:
+            source = self._source_message(
+                session_id=session_id,
+                exchange_id=exchange_id,
+                evidence_message_id=evidence_message_id,
+                speaker=actor if actor in {"user", "assistant"} else None,
+            )
+            speaker = str(source["speaker"] or "")
+            if actor in {"user", "assistant"} and speaker != actor:
+                raise ValueError("task transition actor must match source message speaker")
+            source_id = int(source["id"])
+            evidence_kind = "dialogue_message"
+            event_session_id = str(session_id)
+            event_exchange_id = str(exchange_id)
+            try:
+                metadata = json.loads(source["metadata_json"] or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                metadata = {}
+            if not isinstance(metadata, dict):
+                metadata = {}
+
         row = self.conn.execute(
             "SELECT lifecycle_status,canonical_label FROM workstream_tasks WHERE task_id=?",
             (str(task_id),),
@@ -476,6 +517,7 @@ class WorkstreamStore:
         current = str(row["lifecycle_status"])
         if target not in self.TRANSITIONS.get(current, set()):
             raise ValueError(f"invalid task transition: {current} -> {target}")
+
         content = str(source["content"] or "")
         task_label = normalize_topic_label(row["canonical_label"])
         normalized_content = normalize_topic_label(content)
@@ -497,14 +539,11 @@ class WorkstreamStore:
             raise ValueError(
                 "task start requires an explicit user execution request naming the task"
             )
-        try:
-            metadata = json.loads(source["metadata_json"] or "{}")
-        except (TypeError, ValueError, json.JSONDecodeError):
-            metadata = {}
-        if not isinstance(metadata, dict):
-            metadata = {}
         response_status = str(
-            metadata.get("response_status") or metadata.get("status") or ""
+            metadata.get("response_status")
+            or metadata.get("execution_status")
+            or metadata.get("status")
+            or ""
         ).casefold()
         if target == "completed" and not (
             bool(metadata.get("executed"))
@@ -521,16 +560,18 @@ class WorkstreamStore:
             or response_status in {"failed", "error", "timeout"}
         ):
             raise ValueError("failed status requires failure evidence")
+
         now = _now()
         cursor = self.conn.execute(
             """INSERT OR IGNORE INTO workstream_task_events
                (task_id,from_status,to_status,actor,session_id,exchange_id,
-                evidence_message_id,verification_kind,notes,created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                evidence_message_id,work_checkpoint_session_id,evidence_kind,
+                verification_kind,notes,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                str(task_id), current, target, actor, str(session_id),
-                str(exchange_id), int(source["id"]), verification_kind,
-                str(notes or ""), now,
+                str(task_id), current, target, actor, event_session_id,
+                event_exchange_id, source_id, checkpoint_id or None,
+                evidence_kind, verification_kind, str(notes or ""), now,
             ),
         )
         if cursor.rowcount <= 0:
@@ -543,6 +584,30 @@ class WorkstreamStore:
         )
         self.conn.commit()
         return True
+
+    def transition_task_from_checkpoint(
+        self,
+        *,
+        task_id: str,
+        to_status: str,
+        work_checkpoint_session_id: str,
+        verification_kind: str | None = None,
+        notes: str = "",
+    ) -> bool:
+        """Apply a completed/tested/failed transition from a saved work result."""
+        checkpoint_id = str(work_checkpoint_session_id or "").strip()
+        if not checkpoint_id:
+            raise ValueError("work checkpoint ID is required")
+        return self.transition_task(
+            task_id=task_id,
+            to_status=to_status,
+            actor="system",
+            session_id=checkpoint_id,
+            exchange_id=checkpoint_id,
+            work_checkpoint_session_id=checkpoint_id,
+            verification_kind=verification_kind,
+            notes=notes,
+        )
 
     def get_workstream(self, workstream_id: str) -> dict:
         wanted = str(workstream_id or "").strip()
