@@ -766,6 +766,14 @@ def test_topic_relation_requires_both_labels_and_explicit_user_relation_evidence
         status="confirmed",
     )
     assert relation_id > 0
+    edges = archive.get_topic_relations(
+        topic_id_for_label("الفن التشكيلي"),
+    )
+    assert len(edges) == 1
+    assert edges[0]["source_label"] == "الفن التشكيلي"
+    assert edges[0]["target_label"] == "النقش البارز"
+    assert edges[0]["evidence_speaker"] == "user"
+    assert edges[0]["status"] == "confirmed"
 
     unrelated = archive.conn.execute(
         """SELECT id FROM conversation_messages
