@@ -273,3 +273,27 @@ def test_task_cannot_be_marked_completed_without_executed_success_evidence():
             session_id="task-fail-session",
             exchange_id="task-fail-result",
         )
+
+
+
+def test_execution_checkpoint_link_keeps_raw_request_without_polluting_dialogue_messages():
+    archive, workstreams = make_stores()
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="اختبارات استرجاع الذاكرة",
+        session_id="dialogue-session-for-execution",
+        exchange_id="execution-request-1",
+        work_checkpoint_session_id="work-checkpoint-1",
+        source_text="شغل اختبارات استرجاع الذاكرة على الفرع التجريبي.",
+        source_kind="work_checkpoint_request",
+    )
+
+    state = workstreams.get_workstream(workstream_id)
+    link = state["sessions"][0]
+    assert link["work_checkpoint_session_id"] == "work-checkpoint-1"
+    assert link["evidence_message_id"] is None
+    assert link["evidence_kind"] == "work_checkpoint_request"
+    assert link["evidence_text"] == "شغل اختبارات استرجاع الذاكرة على الفرع التجريبي."
+    assert archive.conn.execute(
+        "SELECT COUNT(*) FROM conversation_messages"
+    ).fetchone()[0] == 0
