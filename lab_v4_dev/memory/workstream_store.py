@@ -405,7 +405,7 @@ class WorkstreamStore:
         if actor in {"user", "assistant"} and speaker != actor:
             raise ValueError("task transition actor must match source message speaker")
         row = self.conn.execute(
-            "SELECT lifecycle_status FROM workstream_tasks WHERE task_id=?",
+            "SELECT lifecycle_status,canonical_label FROM workstream_tasks WHERE task_id=?",
             (str(task_id),),
         ).fetchone()
         if row is None:
@@ -414,16 +414,26 @@ class WorkstreamStore:
         if target not in self.TRANSITIONS.get(current, set()):
             raise ValueError(f"invalid task transition: {current} -> {target}")
         content = str(source["content"] or "")
+        task_label = normalize_topic_label(row["canonical_label"])
+        normalized_content = normalize_topic_label(content)
         if target == "approved" and (
-            actor != "user" or not self._contains_any(content, self.APPROVAL_MARKERS)
+            actor != "user"
+            or not self._contains_any(content, self.APPROVAL_MARKERS)
+            or task_label not in normalized_content
         ):
-            raise ValueError("task approval requires explicit user approval evidence")
+            raise ValueError(
+                "task approval requires explicit user approval naming the task"
+            )
         if target == "started" and (
-            actor != "user" or not self._contains_any(
+            actor != "user"
+            or not self._contains_any(
                 content, ("ابدأ", "نفذ", "نفّذ", "باشر", "start", "execute")
             )
+            or task_label not in normalized_content
         ):
-            raise ValueError("task start requires an explicit user execution request")
+            raise ValueError(
+                "task start requires an explicit user execution request naming the task"
+            )
         try:
             metadata = json.loads(source["metadata_json"] or "{}")
         except (TypeError, ValueError, json.JSONDecodeError):
