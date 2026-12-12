@@ -353,3 +353,112 @@ def test_confirmed_workstream_continuity_propagates_only_within_same_session():
     links = {item["exchange_id"]: item["link_status"] for item in state["sessions"]}
     assert links["execution-follow-up"] == "confirmed"
     assert links["new-session-execution"] == "candidate"
+
+
+
+def test_task_completion_and_testing_can_be_proven_by_saved_work_checkpoints(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-origin",
+        user_text="أريد متابعة اختبارات الاسترجاع.",
+        assistant_text="سأقترح تشغيل اختبار استرجاع محفوظ.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="اختبارات الاسترجاع",
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-origin",
+    )
+    archive.append_exchange(
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-suggestion",
+        user_text="ما الخطوة المقترحة؟",
+        assistant_text="تشغيل اختبار استرجاع محفوظ.",
+    )
+    task_id = workstreams.create_task(
+        workstream_id=workstream_id,
+        title="تشغيل اختبار استرجاع محفوظ",
+        initial_status="suggested",
+        actor="assistant",
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-suggestion",
+    )
+    archive.append_exchange(
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-approval",
+        user_text="أوافق على تشغيل اختبار استرجاع محفوظ.",
+        assistant_text="تم تسجيل الموافقة.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="approved",
+        actor="user",
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-approval",
+    )
+    archive.append_exchange(
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-start",
+        user_text="ابدأ تشغيل اختبار استرجاع محفوظ.",
+        assistant_text="بدأ التنفيذ.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="started",
+        actor="user",
+        session_id="checkpoint-task-session",
+        exchange_id="checkpoint-task-start",
+    )
+
+    checkpoints = {
+        "checkpoint-completed": {
+            "session_id": "checkpoint-completed",
+            "session_type": "work",
+            "context_state": {
+                "last_result": {"executed": True, "status": "success"}
+            },
+        },
+        "checkpoint-tested": {
+            "session_id": "checkpoint-tested",
+            "session_type": "work",
+            "context_state": {
+                "last_result": {
+                    "executed": True,
+                    "status": "success",
+                    "test_status": "passed",
+                }
+            },
+        },
+    }
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda session_id: checkpoints.get(session_id),
+    )
+
+    assert workstreams.transition_task_from_checkpoint(
+        task_id=task_id,
+        to_status="completed",
+        work_checkpoint_session_id="checkpoint-completed",
+    )
+    assert workstreams.transition_task_from_checkpoint(
+        task_id=task_id,
+        to_status="tested",
+        work_checkpoint_session_id="checkpoint-tested",
+        verification_kind="test",
+    )
+
+    state = workstreams.get_workstream(workstream_id)
+    assert state["tasks"][0]["lifecycle_status"] == "tested"
+    checkpoint_events = [
+        event for event in state["task_events"]
+        if event["evidence_kind"] == "work_checkpoint"
+    ]
+    assert [event["to_status"] for event in checkpoint_events] == [
+        "completed", "tested",
+    ]
+    assert all(event["evidence_message_id"] is None for event in checkpoint_events)
+    assert checkpoint_events[0]["work_checkpoint_session_id"] == "checkpoint-completed"
