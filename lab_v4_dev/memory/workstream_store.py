@@ -91,7 +91,9 @@ class WorkstreamStore:
             workstream_id TEXT NOT NULL REFERENCES workstreams(workstream_id),
             session_id TEXT NOT NULL,
             exchange_id TEXT NOT NULL,
-            evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            evidence_message_id INTEGER REFERENCES conversation_messages(id),
+            evidence_kind TEXT NOT NULL DEFAULT 'dialogue_user',
+            evidence_text TEXT,
             work_checkpoint_session_id TEXT,
             link_status TEXT NOT NULL DEFAULT 'candidate'
                 CHECK (link_status IN ('candidate','confirmed','unresolved')),
@@ -138,6 +140,14 @@ class WorkstreamStore:
         if "work_checkpoint_session_id" not in columns:
             self.conn.execute(
                 "ALTER TABLE workstream_sessions ADD COLUMN work_checkpoint_session_id TEXT"
+            )
+        if "evidence_kind" not in columns:
+            self.conn.execute(
+                "ALTER TABLE workstream_sessions ADD COLUMN evidence_kind TEXT NOT NULL DEFAULT 'dialogue_user'"
+            )
+        if "evidence_text" not in columns:
+            self.conn.execute(
+                "ALTER TABLE workstream_sessions ADD COLUMN evidence_text TEXT"
             )
         self.conn.commit()
 
@@ -193,18 +203,31 @@ class WorkstreamStore:
         exchange_id: str,
         evidence_message_id: int | None = None,
         work_checkpoint_session_id: str | None = None,
+        source_text: str | None = None,
+        source_kind: str = "dialogue_user",
         confidence: float = 0.65,
     ) -> str:
         """Create/reuse a candidate identity and attach one evidence-backed session."""
         workstream_id, project = _workstream_identity(project_key, title)
         normalized = normalize_topic_label(title)
-        source = self._source_message(
-            session_id=session_id,
-            exchange_id=exchange_id,
-            evidence_message_id=evidence_message_id,
-        )
-        if str(source["speaker"] or "") != "user":
-            raise ValueError("candidate workstreams must originate from a user exchange")
+        if evidence_message_id is not None or source_text is None:
+            source = self._source_message(
+                session_id=session_id,
+                exchange_id=exchange_id,
+                evidence_message_id=evidence_message_id,
+                speaker="user",
+            )
+            if str(source["speaker"] or "") != "user":
+                raise ValueError("candidate workstreams must originate from a user exchange")
+            evidence_id = int(source["id"])
+            evidence_kind = "dialogue_user"
+            evidence_text = str(source["content"] or "")
+        else:
+            evidence_kind = str(source_kind or "").casefold()
+            evidence_text = str(source_text or "").strip()
+            if evidence_kind != "work_checkpoint_request" or not evidence_text:
+                raise ValueError("non-dialogue workstream evidence requires a raw user request")
+            evidence_id = None
         score = max(0.0, min(1.0, float(confidence)))
         now = _now()
         self.conn.execute(
@@ -216,11 +239,15 @@ class WorkstreamStore:
         )
         self.conn.execute(
             """INSERT INTO workstream_sessions
-               (workstream_id,session_id,exchange_id,evidence_message_id,
-                work_checkpoint_session_id,link_status,confidence,created_at)
-               VALUES (?,?,?,?,?, 'candidate',?,?)
+               (workstream_id,session_id,exchange_id,evidence_message_id,evidence_kind,
+                evidence_text,work_checkpoint_session_id,link_status,confidence,created_at)
+               VALUES (?,?,?,?,?,?,?, 'candidate',?,?)
                ON CONFLICT(workstream_id,session_id,exchange_id) DO UPDATE SET
-                 evidence_message_id=excluded.evidence_message_id,
+                 evidence_message_id=COALESCE(
+                   excluded.evidence_message_id,workstream_sessions.evidence_message_id
+                 ),
+                 evidence_kind=excluded.evidence_kind,
+                 evidence_text=COALESCE(excluded.evidence_text,workstream_sessions.evidence_text),
                  work_checkpoint_session_id=COALESCE(
                    excluded.work_checkpoint_session_id,
                    workstream_sessions.work_checkpoint_session_id
@@ -228,7 +255,7 @@ class WorkstreamStore:
                  confidence=MAX(workstream_sessions.confidence,excluded.confidence)""",
             (
                 workstream_id, str(session_id), str(exchange_id),
-                int(source["id"]),
+                evidence_id, evidence_kind, evidence_text,
                 str(work_checkpoint_session_id or "").strip() or None,
                 score, now,
             ),
