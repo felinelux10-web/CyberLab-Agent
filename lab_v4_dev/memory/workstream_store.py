@@ -229,6 +229,13 @@ class WorkstreamStore:
                 raise ValueError("non-dialogue workstream evidence requires a raw user request")
             evidence_id = None
         score = max(0.0, min(1.0, float(confidence)))
+        same_session_confirmed = self.conn.execute(
+            """SELECT 1 FROM workstream_sessions
+               WHERE workstream_id=? AND session_id=? AND link_status='confirmed'
+               LIMIT 1""",
+            (workstream_id, str(session_id)),
+        ).fetchone() is not None
+        link_status = "confirmed" if same_session_confirmed else "candidate"
         now = _now()
         self.conn.execute(
             """INSERT OR IGNORE INTO workstreams
@@ -241,7 +248,7 @@ class WorkstreamStore:
             """INSERT INTO workstream_sessions
                (workstream_id,session_id,exchange_id,evidence_message_id,evidence_kind,
                 evidence_text,work_checkpoint_session_id,link_status,confidence,created_at)
-               VALUES (?,?,?,?,?,?,?, 'candidate',?,?)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(workstream_id,session_id,exchange_id) DO UPDATE SET
                  evidence_message_id=COALESCE(
                    excluded.evidence_message_id,workstream_sessions.evidence_message_id
@@ -252,12 +259,17 @@ class WorkstreamStore:
                    excluded.work_checkpoint_session_id,
                    workstream_sessions.work_checkpoint_session_id
                  ),
+                 link_status=CASE
+                   WHEN workstream_sessions.link_status='confirmed'
+                     OR excluded.link_status='confirmed' THEN 'confirmed'
+                   ELSE 'candidate'
+                 END,
                  confidence=MAX(workstream_sessions.confidence,excluded.confidence)""",
             (
                 workstream_id, str(session_id), str(exchange_id),
                 evidence_id, evidence_kind, evidence_text,
                 str(work_checkpoint_session_id or "").strip() or None,
-                score, now,
+                link_status, score, now,
             ),
         )
         self.conn.commit()
