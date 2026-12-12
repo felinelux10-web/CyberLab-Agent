@@ -659,7 +659,7 @@ class Agent:
         self, *, request_text: str = "", request_id: str | None = None,
         result_data: dict | None = None,
     ) -> None:
-        """Persist only the recoverable work checkpoint after successful execution."""
+        """Persist a bounded work checkpoint after an executed success or failure."""
         try:
             from lab_v4_dev.memory.session_state import save_recoverable_checkpoint
             from lab_v4_dev.core.project_context import get_active_project_root
@@ -686,7 +686,7 @@ class Agent:
                 project_root=project_root,
             )
 
-            # A successful execution may establish a candidate workstream link,
+            # An executed result may establish a candidate workstream link,
             # but it never confirms cross-session identity or approves a task.
             workstreams = getattr(getattr(self, "memory", None), "workstreams", None)
             snapshot = (
