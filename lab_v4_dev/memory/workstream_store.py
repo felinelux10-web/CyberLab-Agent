@@ -19,6 +19,10 @@ def _workstream_identity(project_key: str, title: str) -> tuple[str, str]:
     normalized = normalize_topic_label(title)
     if not raw_project or not normalized:
         raise ValueError("project_key and a non-empty workstream title are required")
+    if normalized in {
+        "مشروع", "عمل جاري", "حفظ الجلسه", "استكمال الجلسه", "جلسه جديده",
+    }:
+        raise ValueError("generic checkpoint labels cannot define workstream identity")
     project = os.path.realpath(os.path.expanduser(raw_project))
     if not project or not normalized:
         raise ValueError("project_key and a non-empty workstream title are required")
