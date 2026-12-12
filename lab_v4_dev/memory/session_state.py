@@ -789,6 +789,31 @@ def session_selector(raw: str) -> dict:
     if meta_session_source_question:
         return {"kind": "none"}
 
+    # Cross-session work continuity is a separate owner from dialogue restore.
+    # It is selected only by an explicit "same work/project" continuation request.
+    workstream_continuation = any(marker in text for marker in (
+        "تابع نفس العمل", "تابع نفس المشروع",
+        "استمر في نفس العمل", "استمر في نفس المشروع",
+        "واصل نفس العمل", "واصل نفس المشروع",
+        "استكمل نفس العمل", "استكمل نفس المشروع",
+        "اكمل نفس العمل", "اكمل نفس المشروع",
+        "أكمل نفس العمل", "أكمل نفس المشروع",
+    ))
+    if workstream_continuation:
+        named_workstream = re.search(
+            r"(?:نفس العمل|نفس المشروع)\\s+(?:الخاص\\s+ب|المتعلق\\s+ب|المسمى)\\s+(.+?)"
+            r"(?=[؟?،؛]|$)",
+            text,
+        )
+        return {
+            "kind": "workstream",
+            "query": (
+                named_workstream.group(1).strip(" \\t\\r\\n.,،؛:!?؟")
+                if named_workstream else ""
+            ),
+            "report_mode": "progress",
+        }
+
     # Explicit return to a prior CyberLab investigation is a saved-dialogue
     # content search, not a project-state question or a generic live continuation.
     prior_agent_investigation = (
@@ -1415,7 +1440,9 @@ def session_route_contract(raw: str) -> dict:
     ):
         selection["report_mode"] = "summary"
 
-    if selection.get("report_mode") == "number":
+    if selection.get("kind") == "workstream":
+        output_kind = "continue_topic"
+    elif selection.get("report_mode") == "number":
         output_kind = "session_number"
     elif selection.get("report_mode") == "identity":
         output_kind = "session_identity"
