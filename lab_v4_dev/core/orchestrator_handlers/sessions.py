@@ -162,10 +162,10 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             "confirm_workstream_id": workstream_id,
             "work_checkpoint_session_id": checkpoint_id,
             "text": (
-                f"تمت استعادة مسار العمل: {selected.get('canonical_label')}.\\n"
-                f"- الهدف المحفوظ: {goal or 'غير محدد'}\\n"
-                f"- الخطوة التالية المحفوظة: {next_step or 'غير محددة'}\\n"
-                f"- حالة نقطة العمل: {checkpoint_data.get('status') or 'غير محددة'}\\n"
+                f"تمت استعادة مسار العمل: {selected.get('canonical_label')}.\n"
+                f"- الهدف المحفوظ: {goal or 'غير محدد'}\n"
+                f"- الخطوة التالية المحفوظة: {next_step or 'غير محددة'}\n"
+                f"- حالة نقطة العمل: {checkpoint_data.get('status') or 'غير محددة'}\n"
                 "لم أبدأ تنفيذ الخطوة التالية؛ الاستعادة أعادت السياق فقط."
             ),
         }
