@@ -12,6 +12,8 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from .topic_identity import normalize_topic_label, topic_id_for_label
+
 
 def _now() -> str:
     return datetime.now().astimezone().isoformat()
@@ -212,6 +214,242 @@ class ConversationArchive:
             """CREATE INDEX IF NOT EXISTS idx_memory_facts_temporal
                ON memory_facts(source_session_id,predicate,valid_from,invalidated_at)"""
         )
+
+    def _record_topic_appearance(
+        self,
+        *,
+        session_id: str,
+        exchange_id: str,
+        exchange_index: int,
+        topic_label: str,
+        evidence_message_id: int,
+        created_at: str | None = None,
+    ) -> str | None:
+        """Persist one exact-label topic appearance with its user-message source."""
+        label = str(topic_label or "").strip()
+        normalized = normalize_topic_label(label)
+        topic_id = topic_id_for_label(label)
+        sid = str(session_id or "").strip()
+        exchange = str(exchange_id or "").strip()
+        if not topic_id or not normalized or not sid or not exchange:
+            return None
+
+        evidence = self.conn.execute(
+            """SELECT id, session_id, exchange_id, speaker, content
+               FROM conversation_messages WHERE id=?""",
+            (int(evidence_message_id),),
+        ).fetchone()
+        if (
+            evidence is None
+            or str(evidence["session_id"] or "") != sid
+            or str(evidence["exchange_id"] or "") != exchange
+            or str(evidence["speaker"] or "") != "user"
+        ):
+            return None
+
+        user_text = normalize_topic_label(evidence["content"])
+        explicit = normalized in user_text
+        classification = "explicit" if explicit else "contextual"
+        confidence = 0.95 if explicit else 0.65
+        identity_status = "resolved" if explicit else "candidate"
+        now = str(created_at or _now())
+
+        self.conn.execute(
+            """INSERT INTO dialogue_topics
+               (topic_id,normalized_key,canonical_label,identity_status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(topic_id) DO UPDATE SET
+                 identity_status=CASE
+                   WHEN excluded.identity_status='resolved' THEN 'resolved'
+                   ELSE dialogue_topics.identity_status
+                 END,
+                 updated_at=excluded.updated_at""",
+            (topic_id, normalized, label, identity_status, now, now),
+        )
+        self.conn.execute(
+            """INSERT INTO dialogue_topic_appearances
+               (topic_id,session_id,exchange_id,exchange_index,evidence_message_id,
+                source_speaker,classification,confidence,created_at)
+               VALUES (?,?,?,?,?,'user',?,?,?)
+               ON CONFLICT(topic_id,session_id,exchange_id) DO UPDATE SET
+                 evidence_message_id=COALESCE(
+                   dialogue_topic_appearances.evidence_message_id,
+                   excluded.evidence_message_id
+                 ),
+                 classification=CASE
+                   WHEN excluded.confidence > dialogue_topic_appearances.confidence
+                   THEN excluded.classification
+                   ELSE dialogue_topic_appearances.classification
+                 END,
+                 confidence=MAX(
+                   dialogue_topic_appearances.confidence, excluded.confidence
+                 )""",
+            (
+                topic_id, sid, exchange, max(0, int(exchange_index or 0)),
+                int(evidence_message_id), classification, confidence, now,
+            ),
+        )
+        return topic_id
+
+    def migrate_dialogue_topic_appearances(self) -> dict:
+        """Backfill exact topic appearances from canonical SQLite user messages once."""
+        migration_key = "dialogue_topic_appearances_exact_identity_v1"
+        if self.migration_complete(migration_key):
+            return {"already_migrated": True, "imported_appearances": 0}
+        rows = self.conn.execute(
+            """SELECT id,session_id,exchange_id,exchange_index,topic,
+                      metadata_json,created_at
+               FROM conversation_messages
+               WHERE speaker='user' AND topic IS NOT NULL AND TRIM(topic)<>''
+               ORDER BY id"""
+        ).fetchall()
+        imported = 0
+        self.conn.execute("BEGIN")
+        try:
+            for row in rows:
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    metadata = {}
+                if not isinstance(metadata, dict) or (
+                    metadata.get("recall_only") or metadata.get("state_boundary_only")
+                ):
+                    continue
+                topic_id = self._record_topic_appearance(
+                    session_id=str(row["session_id"] or ""),
+                    exchange_id=str(row["exchange_id"] or ""),
+                    exchange_index=int(row["exchange_index"] or 0),
+                    topic_label=str(row["topic"] or ""),
+                    evidence_message_id=int(row["id"]),
+                    created_at=str(row["created_at"] or _now()),
+                )
+                if topic_id:
+                    imported += 1
+            self.conn.execute(
+                """INSERT OR REPLACE INTO memory_migrations
+                   (migration_key,completed_at,imported_sessions,imported_exchanges)
+                   VALUES (?,?,0,?)""",
+                (migration_key, _now(), imported),
+            )
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        return {"already_migrated": False, "imported_appearances": imported}
+
+    def search_topics(self, query: str = "", *, limit: int = 20) -> list[dict]:
+        """Search exact-normalized topic labels without fuzzy identity merging."""
+        needle = normalize_topic_label(query)
+        cap = max(1, min(100, int(limit)))
+        if not needle:
+            rows = self.conn.execute(
+                """SELECT t.*,COUNT(a.id) AS appearance_count
+                   FROM dialogue_topics t
+                   LEFT JOIN dialogue_topic_appearances a ON a.topic_id=t.topic_id
+                   GROUP BY t.topic_id
+                   ORDER BY t.updated_at DESC LIMIT ?""",
+                (cap,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """SELECT t.*,COUNT(a.id) AS appearance_count
+                   FROM dialogue_topics t
+                   LEFT JOIN dialogue_topic_appearances a ON a.topic_id=t.topic_id
+                   WHERE t.normalized_key LIKE ?
+                   GROUP BY t.topic_id
+                   ORDER BY appearance_count DESC,t.updated_at DESC LIMIT ?""",
+                ("%" + needle + "%", cap),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_topic_history(self, topic_id: str, *, limit: int = 100) -> dict:
+        """Return one topic identity with source-message-backed appearances."""
+        wanted = str(topic_id or "").strip()
+        topic = self.conn.execute(
+            "SELECT * FROM dialogue_topics WHERE topic_id=?",
+            (wanted,),
+        ).fetchone()
+        if topic is None:
+            return {}
+        rows = self.conn.execute(
+            """SELECT a.*,m.content AS evidence_text,m.speaker AS evidence_speaker,
+                      m.created_at AS evidence_created_at
+               FROM dialogue_topic_appearances a
+               LEFT JOIN conversation_messages m ON m.id=a.evidence_message_id
+               WHERE a.topic_id=?
+               ORDER BY a.created_at,a.exchange_index,a.id LIMIT ?""",
+            (wanted, max(1, min(500, int(limit)))),
+        ).fetchall()
+        return {"topic": dict(topic), "appearances": [dict(row) for row in rows]}
+
+    def record_topic_relation(
+        self,
+        *,
+        source_topic_id: str,
+        target_topic_id: str,
+        relation_type: str,
+        session_id: str,
+        exchange_id: str,
+        evidence_message_id: int,
+        confidence: float = 0.9,
+        status: str = "candidate",
+    ) -> int:
+        """Store a relation only when a matching user message supports it."""
+        source_id = str(source_topic_id or "").strip()
+        target_id = str(target_topic_id or "").strip()
+        relation = str(relation_type or "").strip().casefold()
+        allowed_relations = {
+            "related_to", "subtopic_of", "contrasts_with", "continues",
+            "corrects", "depends_on",
+        }
+        if not source_id or not target_id or source_id == target_id:
+            raise ValueError("two distinct topic identities are required")
+        if relation not in allowed_relations:
+            raise ValueError("unsupported topic relation type")
+        selected_status = str(status or "candidate").casefold()
+        if selected_status not in {"candidate", "confirmed", "unresolved"}:
+            raise ValueError("unsupported topic relation status")
+        for topic_id in (source_id, target_id):
+            if self.conn.execute(
+                "SELECT 1 FROM dialogue_topics WHERE topic_id=?",
+                (topic_id,),
+            ).fetchone() is None:
+                raise ValueError(f"unknown topic identity: {topic_id}")
+        evidence = self.conn.execute(
+            """SELECT session_id,exchange_id,speaker FROM conversation_messages
+               WHERE id=?""",
+            (int(evidence_message_id),),
+        ).fetchone()
+        if (
+            evidence is None
+            or str(evidence["session_id"] or "") != str(session_id or "")
+            or str(evidence["exchange_id"] or "") != str(exchange_id or "")
+            or str(evidence["speaker"] or "") != "user"
+        ):
+            raise ValueError("topic relation requires matching user-message provenance")
+        score = max(0.0, min(1.0, float(confidence)))
+        if selected_status == "confirmed" and score < 0.9:
+            raise ValueError("confirmed topic relations require confidence >= 0.9")
+        cursor = self.conn.execute(
+            """INSERT OR IGNORE INTO dialogue_topic_relations
+               (source_topic_id,target_topic_id,relation_type,session_id,exchange_id,
+                evidence_message_id,confidence,status,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (
+                source_id, target_id, relation, str(session_id), str(exchange_id),
+                int(evidence_message_id), score, selected_status, _now(),
+            ),
+        )
+        self.conn.commit()
+        if cursor.lastrowid:
+            return int(cursor.lastrowid)
+        row = self.conn.execute(
+            """SELECT id FROM dialogue_topic_relations
+               WHERE source_topic_id=? AND target_topic_id=? AND relation_type=?
+                 AND session_id=? AND exchange_id=?""",
+            (source_id, target_id, relation, str(session_id), str(exchange_id)),
+        ).fetchone()
+        return int(row["id"]) if row else 0
 
     @staticmethod
     def _extract_explicit_user_fact(text: str) -> tuple[str, str] | None:
@@ -924,6 +1162,20 @@ class ConversationArchive:
                    WHERE session_id=?""",
                 (now, sid, user, user[:120], sid),
             )
+            if (
+                topic
+                and user_message_id is not None
+                and not meta.get("recall_only")
+                and not meta.get("state_boundary_only")
+            ):
+                self._record_topic_appearance(
+                    session_id=sid,
+                    exchange_id=canonical_id,
+                    exchange_index=requested_index,
+                    topic_label=topic,
+                    evidence_message_id=user_message_id,
+                    created_at=now,
+                )
             self.conn.commit()
             return canonical_id
         except Exception:
