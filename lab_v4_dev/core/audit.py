@@ -63,7 +63,32 @@ def _load_audit_file(path: str) -> list:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
             if isinstance(data, list):
-                return data
+                normalized = []
+                for item in data:
+                    if (
+                        isinstance(item, dict)
+                        and "event" in item
+                        and "data" in item
+                        and not all(
+                            key in item
+                            for key in ("timestamp", "source", "context", "details")
+                        )
+                    ):
+                        legacy_data = item.get("data")
+                        normalized.append({
+                            "timestamp": "unknown",
+                            "event": str(item.get("event") or "legacy.audit_record"),
+                            "source": "execution_audit_logger_legacy",
+                            "context": {"legacy_timestamp_missing": True},
+                            "details": (
+                                legacy_data
+                                if isinstance(legacy_data, dict)
+                                else {"value": legacy_data}
+                            ),
+                        })
+                    else:
+                        normalized.append(item)
+                return normalized
             log.warning("Audit file %s contains unexpected JSON (not a list); preserving and starting fresh", path)
             try:
                 _move_corrupt(path)
