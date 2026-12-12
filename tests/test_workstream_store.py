@@ -700,3 +700,49 @@ def test_failed_work_checkpoint_records_failure_without_promoting_completion(mon
     )
     state = workstreams.get_workstream(workstream_id)
     assert state["tasks"][0]["lifecycle_status"] == "failed"
+
+
+
+def test_task_approval_requires_the_user_to_name_the_specific_suggestion():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="named-approval-session",
+        exchange_id="named-approval-origin",
+        user_text="أريد إصلاح استرجاع الذاكرة.",
+        assistant_text="سأقترح إضافة اختبار استرجاع محفوظ.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="named-approval-session",
+        exchange_id="named-approval-origin",
+    )
+    archive.append_exchange(
+        session_id="named-approval-session",
+        exchange_id="named-approval-suggestion",
+        user_text="ما الاقتراح؟",
+        assistant_text="إضافة اختبار استرجاع محفوظ.",
+    )
+    task_id = workstreams.create_task(
+        workstream_id=workstream_id,
+        title="إضافة اختبار استرجاع محفوظ",
+        initial_status="suggested",
+        actor="assistant",
+        session_id="named-approval-session",
+        exchange_id="named-approval-suggestion",
+    )
+    archive.append_exchange(
+        session_id="named-approval-session",
+        exchange_id="named-approval-vague",
+        user_text="أوافق على ذلك.",
+        assistant_text="تم.",
+    )
+
+    with pytest.raises(ValueError, match="naming the task"):
+        workstreams.transition_task(
+            task_id=task_id,
+            to_status="approved",
+            actor="user",
+            session_id="named-approval-session",
+            exchange_id="named-approval-vague",
+        )
