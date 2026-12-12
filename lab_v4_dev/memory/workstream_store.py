@@ -135,6 +135,67 @@ class WorkstreamStore:
         CREATE INDEX IF NOT EXISTS idx_workstream_task_events_task
             ON workstream_task_events(task_id,id);
         """)
+        session_info = {
+            str(row[1]): bool(row[3])
+            for row in self.conn.execute("PRAGMA table_info(workstream_sessions)").fetchall()
+        }
+        if session_info.get("evidence_message_id"):
+            self.conn.execute("DROP INDEX IF EXISTS idx_workstream_sessions_owner")
+            self.conn.execute("DROP INDEX IF EXISTS idx_workstream_sessions_session")
+            self.conn.execute(
+                "ALTER TABLE workstream_sessions RENAME TO workstream_sessions_legacy"
+            )
+            self.conn.execute("""
+                CREATE TABLE workstream_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    workstream_id TEXT NOT NULL REFERENCES workstreams(workstream_id),
+                    session_id TEXT NOT NULL,
+                    exchange_id TEXT NOT NULL,
+                    evidence_message_id INTEGER REFERENCES conversation_messages(id),
+                    evidence_kind TEXT NOT NULL DEFAULT 'dialogue_user',
+                    evidence_text TEXT,
+                    work_checkpoint_session_id TEXT,
+                    link_status TEXT NOT NULL DEFAULT 'candidate'
+                        CHECK (link_status IN ('candidate','confirmed','unresolved')),
+                    confidence REAL NOT NULL DEFAULT 0.5,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(workstream_id,session_id,exchange_id)
+                )
+            """)
+            legacy_columns = {
+                str(row[1])
+                for row in self.conn.execute(
+                    "PRAGMA table_info(workstream_sessions_legacy)"
+                ).fetchall()
+            }
+            checkpoint_expr = (
+                "work_checkpoint_session_id"
+                if "work_checkpoint_session_id" in legacy_columns else "NULL"
+            )
+            kind_expr = (
+                "evidence_kind" if "evidence_kind" in legacy_columns
+                else "'dialogue_user'"
+            )
+            text_expr = (
+                "evidence_text" if "evidence_text" in legacy_columns else "NULL"
+            )
+            self.conn.execute(
+                f"""INSERT INTO workstream_sessions
+                    (id,workstream_id,session_id,exchange_id,evidence_message_id,
+                     evidence_kind,evidence_text,work_checkpoint_session_id,
+                     link_status,confidence,created_at)
+                    SELECT id,workstream_id,session_id,exchange_id,evidence_message_id,
+                           {kind_expr},{text_expr},{checkpoint_expr},
+                           link_status,confidence,created_at
+                    FROM workstream_sessions_legacy"""
+            )
+            self.conn.execute("DROP TABLE workstream_sessions_legacy")
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_workstream_sessions_owner ON workstream_sessions(workstream_id,created_at,id)"
+            )
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_workstream_sessions_session ON workstream_sessions(session_id,exchange_id)"
+            )
         columns = {
             str(row[1])
             for row in self.conn.execute("PRAGMA table_info(workstream_sessions)").fetchall()
