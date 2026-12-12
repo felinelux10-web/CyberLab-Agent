@@ -477,6 +477,9 @@ class Agent:
                     "response_status": canonical_exchange.get("response_status") or result_data.get("status"),
                     "failure_message": canonical_exchange.get("failure_message"),
                     "confidence": canonical_exchange.get("confidence"),
+                    "executed": bool(result_data.get("executed")),
+                    "execution_status": result_data.get("status"),
+                    "test_status": result_data.get("test_status"),
                 }
                 exchange_metadata = {
                     key: value for key, value in exchange_metadata.items()
@@ -552,14 +555,42 @@ class Agent:
             topic = (context or {}).get("subject") or (context or {}).get("current_subject")
             version = self._meta.get_version() if getattr(self, "_meta", None) else "unknown"
             current_file = (context or {}).get("file") or (context or {}).get("current_file")
+            project_root = get_active_project_root()
             save_recoverable_checkpoint(
                 active_goal=topic or "عمل جاري",
                 next_step=(f"استكمال: {topic}" if topic else "استكمال الجلسة"),
                 last_files=[current_file] if current_file else [],
                 version=version,
                 context_state=context,
-                project_root=get_active_project_root(),
+                project_root=project_root,
             )
+
+            # A successful execution may establish a candidate workstream link,
+            # but it never confirms cross-session identity or approves a task.
+            workstreams = getattr(getattr(self, "memory", None), "workstreams", None)
+            snapshot = (
+                self.dialogue_memory.snapshot()
+                if getattr(self, "dialogue_memory", None) else {}
+            )
+            exchanges = snapshot.get("exchange_archive") or []
+            latest = exchanges[-1] if exchanges and isinstance(exchanges[-1], dict) else {}
+            session_id = str(snapshot.get("session_id") or "").strip()
+            exchange_id = str(latest.get("exchange_id") or "").strip()
+            title = str(topic or "").strip()
+            if (
+                workstreams is not None
+                and project_root
+                and title
+                and session_id
+                and exchange_id
+            ):
+                workstreams.ensure_candidate_workstream(
+                    project_key=project_root,
+                    title=title,
+                    session_id=session_id,
+                    exchange_id=exchange_id,
+                    confidence=0.65,
+                )
         except Exception as exc:
             log.debug(f"Recoverable checkpoint skipped: {exc}")
 
