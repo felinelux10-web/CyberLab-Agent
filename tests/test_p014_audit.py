@@ -60,3 +60,30 @@ def test_project_knowledge_mutations_share_the_durable_audit_journal(tmp_path, m
     assert events
     assert events[0]["event"] == "project_knowledge.session_updated"
     assert events[0]["details"]["goal"] == "knowledge context repair"
+
+
+
+def test_legacy_execution_audit_records_are_normalized_without_payload_loss(
+    tmp_path, monkeypatch
+):
+    audit_path = tmp_path / "execution_audit.json"
+    audit_path.write_text(
+        json.dumps([{
+            "event": "simulation",
+            "data": {"plan": "legacy-plan", "decision": "not_started"},
+        }]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(audit, "AUDIT_FILE", str(audit_path))
+
+    records = audit.get_events(limit=10)
+
+    assert len(records) == 1
+    assert records[0]["event"] == "simulation"
+    assert records[0]["source"] == "execution_audit_logger_legacy"
+    assert records[0]["timestamp"] == "unknown"
+    assert records[0]["context"]["legacy_timestamp_missing"] is True
+    assert records[0]["details"] == {
+        "plan": "legacy-plan",
+        "decision": "not_started",
+    }
