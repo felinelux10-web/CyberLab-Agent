@@ -687,16 +687,16 @@ def test_failed_work_checkpoint_records_failure_without_promoting_completion(mon
         },
     )
 
-    assert workstreams.transition_task_from_checkpoint(
-        task_id=task_id,
-        to_status="failed",
-        work_checkpoint_session_id="failed-work-checkpoint",
-    )
     with pytest.raises(ValueError, match="successful executed result"):
         workstreams.transition_task_from_checkpoint(
             task_id=task_id,
             to_status="completed",
             work_checkpoint_session_id="failed-work-checkpoint",
         )
+    assert workstreams.transition_task_from_checkpoint(
+        task_id=task_id,
+        to_status="failed",
+        work_checkpoint_session_id="failed-work-checkpoint",
+    )
     state = workstreams.get_workstream(workstream_id)
     assert state["tasks"][0]["lifecycle_status"] == "failed"
