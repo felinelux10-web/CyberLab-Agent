@@ -122,6 +122,15 @@ class MemoryStore:
     def load_conversation_exchanges(self, session_id: str):
         return self.conversations.load_exchanges(session_id)
 
+    def search_topics(self, query: str = "", *, limit: int = 20):
+        return self.conversations.search_topics(query, limit=limit)
+
+    def get_topic_history(self, topic_id: str, *, limit: int = 100):
+        return self.conversations.get_topic_history(topic_id, limit=limit)
+
+    def record_topic_relation(self, **relation):
+        return self.conversations.record_topic_relation(**relation)
+
     def save_fact(self, **fact):
         return self.conversations.save_fact(**fact)
 
