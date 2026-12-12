@@ -488,7 +488,7 @@ def test_early_workstream_schema_migrates_without_losing_links_or_task_events():
     title = "إصلاح الذاكرة"
     normalized = normalize_topic_label(title)
     digest = hashlib.sha256(
-        (project_key + "\\0" + normalized).encode("utf-8")
+        (project_key + chr(0) + normalized).encode("utf-8")
     ).hexdigest()[:24]
     workstream_id = f"workstream_{digest}"
 
