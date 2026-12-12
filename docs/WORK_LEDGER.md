@@ -383,3 +383,41 @@ Do not reset, stash, delete user files, or switch branches as part of this sync.
 - The ordinary saved-session topic search calls `search_sessions` without excluding the current session ID. The dedicated previous-dialogue selector does exclude the current ID; the general search contract does not. This is a confirmed boundary gap whose user-visible impact still needs a targeted reproduction.
 - Topic identity remains a free-text target-derived `topic_id` within per-session analysis; no dedicated durable topic/workstream/appearance graph tables were found in the active SQLite schema.
 - Documentation-only commits on the approved branch now record these corrections and the test gate. No production Python, database, archive, or local audit file was modified by these documentation commits.
+
+
+## 2026-12-12 — Phase 1 repair follow-through and continuity implementation
+
+**Code checkpoint:** `3d6abd24b7416b14708cead0c76fefffac6c2e55`  
+**Documentation checkpoint:** recorded in `docs/PHASE1_PROGRESS.md` by commit `a40161f8617c10aae304c1768ba2d2da5a2bd08d`.  
+**CI evidence at code checkpoint:** full suite **1383 passed**; dialogue regressions **664 passed**.
+
+### Implemented
+
+- Saved-session discovery now supports exact exclusion of the active dialogue session. Both the final route selector and the restore handler pass the current live session ID; the generic search API remains opt-in for this exclusion.
+- Audit storage now shares the canonical repository/runtime path and atomic event writer. Per-plan logger construction no longer resets the durable journal. Legacy records are read through a compatibility normalizer, and compatibility saves merge rather than replace.
+- Durable topic identity now uses conservative normalized labels and deterministic IDs. Topic appearances retain source-message IDs, exchange IDs, speaker, classification, and confidence. Existing SQLite messages receive a one-time backfill. Explicit topic relations retain both topic IDs and the original user evidence.
+- Workstream continuity now has project-scoped identities, candidate/confirmed status, session links, saved work-checkpoint links, and an explicit local continuation route. Candidate workstreams are not silently confirmed or merged. Ambiguous matches ask for clarification.
+- Task lifecycle records preserve the distinction between assistant suggestions and user approval, execution, test outcome, failure, and unresolved state. Checkpoint-backed completion/test/failure events do not fabricate dialogue messages.
+- Executed success and failure checkpoints now preserve `last_result` evidence used by task lifecycle verification.
+
+### Scope boundaries
+
+- The wide `ConversationManager.process` refactor remains out of scope; only the identified selector contract was changed.
+- The topic/workstream schema is additive. The migration tests cover early experimental workstream tables and verify preservation of existing links/events.
+- Workstream continuation restores context only. It does not execute the saved next step.
+- A candidate workstream link from an executed checkpoint is not equivalent to user confirmation.
+- The task API does not mark an assistant suggestion approved without a user message that names the task and contains an approval marker.
+
+### Still requires the user's Termux runtime
+
+These checks cannot be established by GitHub CI and remain open until the branch is synchronized and the actual phone database is exercised:
+
+1. Verify the real session 72 exchange count/content against SQLite and the JSON archive; investigate the reported 13-versus-9 discrepancy.
+2. Replay the actual session 75 sequence and inspect final route, selected target, and prompt history.
+3. Verify SQLite-only orphan recovery when a dialogue checkpoint is interrupted before its JSON detail write.
+4. Confirm local-first project-memory and art-topic recall on the actual database, including the three specified project-memory prompts.
+5. Replay the exact phone-cleaner request and measure before/after file counts and bytes in accessible Termux locations; do not claim Android RAM or other applications' private caches are cleaned.
+6. Verify provider HTTP 401 only on routes that legitimately require a provider. The local-first repairs do not repair provider credentials.
+7. Run Android/Termux startup and the full local suite after sync, with the local audit file hash checked before and after.
+
+**No local Termux database or user audit file was accessed or modified during this remote implementation pass.**
