@@ -459,7 +459,13 @@ class Agent:
                 archive is not None
                 and session_id
                 and canonical_exchange is not None
-                and dialogue_route in {"L-SOCIAL", "L-LIVE", "L-FACT", "P-TOOL"}
+                and (
+                    dialogue_route in {"L-SOCIAL", "L-LIVE", "L-FACT", "P-TOOL"}
+                    or (
+                        dialogue_route == "L-SESSION"
+                        and bool(result_data.get("confirm_workstream_id"))
+                    )
+                )
             ):
                 result_intent = result_data.get("intent")
                 result_intent = getattr(result_intent, "value", result_intent)
