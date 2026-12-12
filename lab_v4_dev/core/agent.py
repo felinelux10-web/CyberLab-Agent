@@ -543,6 +543,62 @@ class Agent:
                                 exchange_id=canonical_exchange["exchange_id"],
                                 evidence_message_id=user_evidence["id"],
                             )
+
+            # L-SESSION control turns are not always added to DialogueMemory.
+            # Preserve an explicit workstream-continuation statement as its own
+            # provenance-backed archive exchange when no canonical turn exists.
+            if (
+                archive is not None
+                and session_id
+                and canonical_exchange is None
+                and dialogue_route == "L-SESSION"
+                and result_data.get("confirm_workstream_id")
+            ):
+                pending_id = str(result_data["confirm_workstream_id"])
+                workstream_data = workstreams.get_workstream(pending_id) if workstreams else {}
+                workstream_record = (workstream_data or {}).get("workstream") or {}
+                if workstream_record:
+                    fallback_exchange_id = str(turn.request_id)
+                    archive.append_exchange(
+                        session_id=session_id,
+                        exchange_id=fallback_exchange_id,
+                        user_text=request.raw_text,
+                        assistant_text=str(result_data.get("text") or ""),
+                        source="workstream_continuity",
+                        intent=str(getattr(result_data.get("intent"), "value", result_data.get("intent")) or ""),
+                        topic=None,
+                        status=str(result_data.get("status") or ""),
+                        metadata={
+                            "route": "L-SESSION",
+                            "evidence_scope": "saved_sessions",
+                            "workstream_id": pending_id,
+                            "recall_only": True,
+                            "workstream_continuation": True,
+                        },
+                    )
+                    user_evidence = archive.conn.execute(
+                        """SELECT id FROM conversation_messages
+                           WHERE session_id=? AND exchange_id=? AND speaker='user'
+                           ORDER BY id LIMIT 1""",
+                        (session_id, fallback_exchange_id),
+                    ).fetchone()
+                    if user_evidence is not None:
+                        workstreams.ensure_candidate_workstream(
+                            project_key=workstream_record["project_key"],
+                            title=workstream_record["canonical_label"],
+                            session_id=session_id,
+                            exchange_id=fallback_exchange_id,
+                            evidence_message_id=user_evidence["id"],
+                            work_checkpoint_session_id=(
+                                result_data.get("work_checkpoint_session_id")
+                            ),
+                        )
+                        workstreams.confirm_workstream(
+                            workstream_id=pending_id,
+                            session_id=session_id,
+                            exchange_id=fallback_exchange_id,
+                            evidence_message_id=user_evidence["id"],
+                        )
         except Exception as exc:
             log.warning(f"Durable conversation archive skipped: {exc}")
 
