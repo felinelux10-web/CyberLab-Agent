@@ -616,7 +616,10 @@ class Agent:
             and str(getattr(result.get("intent"), "value", result.get("intent")))
             in _RECOVERABLE_EXECUTION_INTENTS
         ):
-            self._save_recoverable_checkpoint()
+            self._save_recoverable_checkpoint(
+                request_text=request.raw_text,
+                request_id=turn.request_id,
+            )
 
         return result
 
@@ -650,7 +653,9 @@ class Agent:
         except Exception as exc:
             log.debug(f"Dialogue checkpoint skipped: {exc}")
 
-    def _save_recoverable_checkpoint(self) -> None:
+    def _save_recoverable_checkpoint(
+        self, *, request_text: str = "", request_id: str | None = None
+    ) -> None:
         """Persist only the recoverable work checkpoint after successful execution."""
         try:
             from lab_v4_dev.memory.session_state import save_recoverable_checkpoint
@@ -678,8 +683,12 @@ class Agent:
             )
             exchanges = snapshot.get("exchange_archive") or []
             latest = exchanges[-1] if exchanges and isinstance(exchanges[-1], dict) else {}
-            session_id = str(snapshot.get("session_id") or "").strip()
-            exchange_id = str(latest.get("exchange_id") or "").strip()
+            session_id = str(
+                snapshot.get("session_id")
+                or (saved_checkpoint.get("session_id") if isinstance(saved_checkpoint, dict) else "")
+                or ""
+            ).strip()
+            exchange_id = str(request_id or latest.get("exchange_id") or "").strip()
             title = str(topic or "").strip()
             if (
                 workstreams is not None
@@ -697,6 +706,8 @@ class Agent:
                         saved_checkpoint.get("session_id")
                         if isinstance(saved_checkpoint, dict) else None
                     ),
+                    source_text=request_text,
+                    source_kind="work_checkpoint_request",
                     confidence=0.65,
                 )
         except Exception as exc:
