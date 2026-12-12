@@ -117,6 +117,13 @@ class Agent:
                     f"Indexed {structured_migration['imported_facts']} structured dialogue facts",
                     "INFO",
                 )
+            topic_migration = archive.migrate_dialogue_topic_appearances()
+            if topic_migration.get("imported_appearances"):
+                self._boot_ui.row(
+                    "MEMORY",
+                    f"Indexed {topic_migration['imported_appearances']} topic appearances",
+                    "INFO",
+                )
         except Exception as migration_error:
             log.warning(f"Legacy dialogue archive migration skipped: {migration_error}")
 
