@@ -1659,3 +1659,27 @@ def test_raw_archive_reconciles_both_failed_attempt_archives():
     assert resolved_id == sid
     assert len(recovered) == 2
     assert [item["exchange_id"] for item in recovered] == ["failed-1", "failed-2"]
+
+
+
+def test_dialogue_knowledge_keeps_legacy_topic_label_and_adds_stable_identity():
+    from copy import deepcopy
+    from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
+    original = _saved_session()
+    original_analysis = analyze_dialogue_session(original)
+    original_record = original_analysis["user_information"][0]
+
+    variant = deepcopy(original)
+    variant["dialogue_state"]["exchange_archive"][0]["target"] = (
+        "تنفيذ لوحة بالجبس"
+    )
+    variant_analysis = analyze_dialogue_session(variant)
+    variant_record = variant_analysis["user_information"][0]
+
+    assert original_record["topic_id"] == "تنفيذ لوحة بالجبس"
+    assert original_record["topic_identity_id"] == topic_id_for_label(
+        "تنفيذ لوحة بالجبس"
+    )
+    assert variant_record["topic_id"] == original_record["topic_id"]
+    assert variant_record["topic_identity_id"] == original_record["topic_identity_id"]
