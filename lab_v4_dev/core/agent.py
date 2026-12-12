@@ -430,7 +430,11 @@ class Agent:
             session_id = str(snapshot.get("session_id") or "").strip()
             result_data = result if isinstance(result, dict) else {}
             route_decision = result_data.get("route_decision")
-            dialogue_route = getattr(route_decision, "route", None)
+            dialogue_route = (
+                route_decision.get("route")
+                if isinstance(route_decision, dict)
+                else getattr(route_decision, "route", None)
+            ) or result_data.get("route")
             before_ids = {
                 str(item.get("exchange_id") or "")
                 for source in (
