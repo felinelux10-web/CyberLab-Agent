@@ -9,6 +9,7 @@ from .session import Session
 from .task_history import TaskHistory
 from .lessons import Lessons
 from .conversation_archive import ConversationArchive
+from .workstream_store import WorkstreamStore
 
 
 class MemoryStore:
@@ -26,6 +27,7 @@ class MemoryStore:
         # One durable append-only archive shares the existing SQLite database.
         # It does not replace or mutate legacy JSON session checkpoints.
         self.conversations = ConversationArchive(db)
+        self.workstreams = WorkstreamStore(db)
 
     def _record_event(self, event_type: str, payload: dict | None = None) -> bool:
         try:
@@ -130,6 +132,24 @@ class MemoryStore:
 
     def record_topic_relation(self, **relation):
         return self.conversations.record_topic_relation(**relation)
+
+    def ensure_candidate_workstream(self, **workstream):
+        return self.workstreams.ensure_candidate_workstream(**workstream)
+
+    def confirm_workstream(self, **workstream):
+        return self.workstreams.confirm_workstream(**workstream)
+
+    def create_workstream_task(self, **task):
+        return self.workstreams.create_task(**task)
+
+    def transition_workstream_task(self, **transition):
+        return self.workstreams.transition_task(**transition)
+
+    def get_workstream(self, workstream_id: str):
+        return self.workstreams.get_workstream(workstream_id)
+
+    def search_workstreams(self, **filters):
+        return self.workstreams.search_workstreams(**filters)
 
     def save_fact(self, **fact):
         return self.conversations.save_fact(**fact)
