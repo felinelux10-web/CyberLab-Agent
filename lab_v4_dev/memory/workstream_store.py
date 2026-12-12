@@ -428,8 +428,9 @@ class WorkstreamStore:
         self.conn.execute(
             """INSERT OR IGNORE INTO workstream_task_events
                (task_id,from_status,to_status,actor,session_id,exchange_id,
-                evidence_message_id,notes,created_at)
-               VALUES (?,NULL,?,?,?,?,?,?,?)""",
+                evidence_message_id,work_checkpoint_session_id,evidence_kind,
+                notes,created_at)
+               VALUES (?,NULL,?,?,?,?,?,NULL,'dialogue_message',?,?)""",
             (
                 task_id, status, actor, str(session_id), str(exchange_id),
                 int(source["id"]), str(notes or ""), now,
