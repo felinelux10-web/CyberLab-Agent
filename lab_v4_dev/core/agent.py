@@ -619,6 +619,7 @@ class Agent:
             self._save_recoverable_checkpoint(
                 request_text=request.raw_text,
                 request_id=turn.request_id,
+                result_data=result_data,
             )
 
         return result
@@ -654,7 +655,8 @@ class Agent:
             log.debug(f"Dialogue checkpoint skipped: {exc}")
 
     def _save_recoverable_checkpoint(
-        self, *, request_text: str = "", request_id: str | None = None
+        self, *, request_text: str = "", request_id: str | None = None,
+        result_data: dict | None = None,
     ) -> None:
         """Persist only the recoverable work checkpoint after successful execution."""
         try:
@@ -665,12 +667,21 @@ class Agent:
             version = self._meta.get_version() if getattr(self, "_meta", None) else "unknown"
             current_file = (context or {}).get("file") or (context or {}).get("current_file")
             project_root = get_active_project_root()
+            checkpoint_context = dict(context) if isinstance(context, dict) else {}
+            execution_result = result_data if isinstance(result_data, dict) else {}
+            checkpoint_context["last_result"] = {
+                "executed": bool(execution_result.get("executed")),
+                "status": execution_result.get("status"),
+                "execution_status": execution_result.get("status"),
+                "test_status": execution_result.get("test_status"),
+                "response_failed": bool(execution_result.get("response_failed")),
+            }
             saved_checkpoint = save_recoverable_checkpoint(
                 active_goal=topic or "عمل جاري",
                 next_step=(f"استكمال: {topic}" if topic else "استكمال الجلسة"),
                 last_files=[current_file] if current_file else [],
                 version=version,
-                context_state=context,
+                context_state=checkpoint_context,
                 project_root=project_root,
             )
 
