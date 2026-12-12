@@ -1469,7 +1469,7 @@ def test_literal_transcript_includes_clarification_and_failed_raw_turns():
 
 
 def test_saved_session_search_excludes_live_identity_before_ranking(monkeypatch):
-    from lab_v4_dev.memory import intelligence
+    from lab_v4_dev.memory import intelligence, session_state
 
     records = [
         {"session_id": "live-dialogue", "session_type": "dialogue"},
@@ -1500,6 +1500,7 @@ def test_saved_session_search_excludes_live_identity_before_ranking(monkeypatch)
 
 
 def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
+    from lab_v4_dev.memory import session_state
     from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
     from lab_v4_dev.conversation.semantic_contract import ContextTransition
 
