@@ -58,6 +58,14 @@ def test_p10_factory_does_not_overwrite_project_audit_during_tests(
     )
     original_audit.write_text(original_content, encoding="utf-8")
 
+    # This test covers audit-path isolation, not project-graph initialization.
+    # Keep the impact-analysis dependency empty and deterministic so the P10
+    # factory can reach the audit logger in a clean CI checkout.
+    monkeypatch.setattr(
+        "lab_v4_dev.project_knowledge.impact_analyzer.get_importers",
+        lambda target: [],
+    )
+
     result = create_p10_plan_from_change("example.py")
 
     assert result.steps
