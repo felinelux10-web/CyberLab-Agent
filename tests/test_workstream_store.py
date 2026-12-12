@@ -462,3 +462,153 @@ def test_task_completion_and_testing_can_be_proven_by_saved_work_checkpoints(mon
     ]
     assert all(event["evidence_message_id"] is None for event in checkpoint_events)
     assert checkpoint_events[0]["work_checkpoint_session_id"] == "checkpoint-completed"
+
+
+
+def test_early_workstream_schema_migrates_without_losing_links_or_task_events():
+    import hashlib
+    from lab_v4_dev.memory.topic_identity import normalize_topic_label
+
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    database = SimpleNamespace(conn=connection)
+    archive = ConversationArchive(database)
+    archive.append_exchange(
+        session_id="legacy-work-session",
+        exchange_id="legacy-work-exchange",
+        user_text="أريد متابعة إصلاح الذاكرة.",
+        assistant_text="سجلت الهدف.",
+    )
+    evidence_id = connection.execute(
+        """SELECT id FROM conversation_messages
+           WHERE session_id=? AND exchange_id=? AND speaker='user'""",
+        ("legacy-work-session", "legacy-work-exchange"),
+    ).fetchone()["id"]
+    project_key = "/projects/legacy-cyberlab"
+    title = "إصلاح الذاكرة"
+    normalized = normalize_topic_label(title)
+    digest = hashlib.sha256(
+        (project_key + "\\0" + normalized).encode("utf-8")
+    ).hexdigest()[:24]
+    workstream_id = f"workstream_{digest}"
+
+    connection.executescript("""
+        CREATE TABLE workstreams (
+            workstream_id TEXT PRIMARY KEY,
+            project_key TEXT NOT NULL,
+            normalized_key TEXT NOT NULL,
+            canonical_label TEXT NOT NULL,
+            identity_status TEXT NOT NULL,
+            lifecycle_status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(project_key,normalized_key)
+        );
+        CREATE TABLE workstream_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workstream_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            evidence_message_id INTEGER NOT NULL,
+            link_status TEXT NOT NULL,
+            confidence REAL NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(workstream_id,session_id,exchange_id)
+        );
+        CREATE TABLE workstream_tasks (
+            task_id TEXT PRIMARY KEY,
+            workstream_id TEXT NOT NULL,
+            canonical_label TEXT NOT NULL,
+            lifecycle_status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE workstream_task_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL,
+            from_status TEXT,
+            to_status TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            evidence_message_id INTEGER NOT NULL,
+            verification_kind TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(task_id,to_status,session_id,exchange_id)
+        );
+    """)
+    connection.execute(
+        """INSERT INTO workstreams VALUES (?,?,?,?,?,?,?,?)""",
+        (
+            workstream_id, project_key, normalized, title, "candidate",
+            "proposed", "2026-12-01", "2026-12-01",
+        ),
+    )
+    connection.execute(
+        """INSERT INTO workstream_sessions
+           (workstream_id,session_id,exchange_id,evidence_message_id,
+            link_status,confidence,created_at)
+           VALUES (?,?,?,?,?,?,?)""",
+        (
+            workstream_id, "legacy-work-session", "legacy-work-exchange",
+            evidence_id, "candidate", 0.65, "2026-12-01",
+        ),
+    )
+    connection.execute(
+        "INSERT INTO workstream_tasks VALUES (?,?,?,?,?,?)",
+        (
+            "legacy-task", workstream_id, "اختبار الذاكرة",
+            "suggested", "2026-12-01", "2026-12-01",
+        ),
+    )
+    connection.execute(
+        """INSERT INTO workstream_task_events
+           (task_id,from_status,to_status,actor,session_id,exchange_id,
+            evidence_message_id,notes,created_at)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        (
+            "legacy-task", None, "suggested", "assistant",
+            "legacy-work-session", "legacy-work-exchange",
+            evidence_id, "legacy event", "2026-12-01",
+        ),
+    )
+    connection.commit()
+
+    workstreams = WorkstreamStore(database)
+    session_columns = {
+        row["name"]: row for row in connection.execute(
+            "PRAGMA table_info(workstream_sessions)"
+        ).fetchall()
+    }
+    event_columns = {
+        row["name"]: row for row in connection.execute(
+            "PRAGMA table_info(workstream_task_events)"
+        ).fetchall()
+    }
+    assert session_columns["evidence_message_id"]["notnull"] == 0
+    assert event_columns["evidence_message_id"]["notnull"] == 0
+    assert "work_checkpoint_session_id" in session_columns
+    assert "evidence_kind" in session_columns
+    assert "work_checkpoint_session_id" in event_columns
+    assert "evidence_kind" in event_columns
+    assert connection.execute(
+        "SELECT COUNT(*) FROM workstream_sessions WHERE workstream_id=?",
+        (workstream_id,),
+    ).fetchone()[0] == 1
+    assert connection.execute(
+        "SELECT COUNT(*) FROM workstream_task_events WHERE task_id='legacy-task'"
+    ).fetchone()[0] == 1
+
+    workstreams.ensure_candidate_workstream(
+        project_key=project_key,
+        title=title,
+        session_id="new-work-session",
+        exchange_id="checkpoint-only-link",
+        source_text="شغلت اختبار الذاكرة.",
+        source_kind="work_checkpoint_request",
+    )
+    assert connection.execute(
+        """SELECT evidence_message_id,evidence_kind FROM workstream_sessions
+           WHERE session_id='new-work-session'"""
+    ).fetchone()["evidence_message_id"] is None
