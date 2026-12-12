@@ -612,3 +612,91 @@ def test_early_workstream_schema_migrates_without_losing_links_or_task_events():
         """SELECT evidence_message_id,evidence_kind FROM workstream_sessions
            WHERE session_id='new-work-session'"""
     ).fetchone()["evidence_message_id"] is None
+
+
+
+def test_failed_work_checkpoint_records_failure_without_promoting_completion(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="failed-task-session",
+        exchange_id="failed-task-origin",
+        user_text="أريد إصلاح مسار تنظيف الهاتف.",
+        assistant_text="سأقترح فحص مسار التنظيف.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح مسار تنظيف الهاتف",
+        session_id="failed-task-session",
+        exchange_id="failed-task-origin",
+    )
+    archive.append_exchange(
+        session_id="failed-task-session",
+        exchange_id="failed-task-suggestion",
+        user_text="ما الخطوة؟",
+        assistant_text="إضافة اختبار تنظيف مؤكد.",
+    )
+    task_id = workstreams.create_task(
+        workstream_id=workstream_id,
+        title="إضافة اختبار تنظيف مؤكد",
+        initial_status="suggested",
+        actor="assistant",
+        session_id="failed-task-session",
+        exchange_id="failed-task-suggestion",
+    )
+    archive.append_exchange(
+        session_id="failed-task-session",
+        exchange_id="failed-task-approval",
+        user_text="أوافق على إضافة اختبار تنظيف مؤكد.",
+        assistant_text="تمت الموافقة.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="approved",
+        actor="user",
+        session_id="failed-task-session",
+        exchange_id="failed-task-approval",
+    )
+    archive.append_exchange(
+        session_id="failed-task-session",
+        exchange_id="failed-task-start",
+        user_text="ابدأ إضافة اختبار تنظيف مؤكد.",
+        assistant_text="بدأ التنفيذ.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="started",
+        actor="user",
+        session_id="failed-task-session",
+        exchange_id="failed-task-start",
+    )
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda session_id: {
+            "session_id": session_id,
+            "session_type": "work",
+            "context_state": {
+                "last_result": {
+                    "executed": True,
+                    "status": "failed",
+                    "response_failed": True,
+                }
+            },
+        },
+    )
+
+    assert workstreams.transition_task_from_checkpoint(
+        task_id=task_id,
+        to_status="failed",
+        work_checkpoint_session_id="failed-work-checkpoint",
+    )
+    with pytest.raises(ValueError, match="successful executed result"):
+        workstreams.transition_task_from_checkpoint(
+            task_id=task_id,
+            to_status="completed",
+            work_checkpoint_session_id="failed-work-checkpoint",
+        )
+    state = workstreams.get_workstream(workstream_id)
+    assert state["tasks"][0]["lifecycle_status"] == "failed"
