@@ -416,7 +416,7 @@ class ConversationArchive:
             ).fetchone() is None:
                 raise ValueError(f"unknown topic identity: {topic_id}")
         evidence = self.conn.execute(
-            """SELECT session_id,exchange_id,speaker FROM conversation_messages
+            """SELECT session_id,exchange_id,speaker,content FROM conversation_messages
                WHERE id=?""",
             (int(evidence_message_id),),
         ).fetchone()
@@ -427,6 +427,34 @@ class ConversationArchive:
             or str(evidence["speaker"] or "") != "user"
         ):
             raise ValueError("topic relation requires matching user-message provenance")
+        topic_rows = {
+            str(row["topic_id"]): normalize_topic_label(row["canonical_label"])
+            for row in self.conn.execute(
+                """SELECT topic_id,canonical_label FROM dialogue_topics
+                   WHERE topic_id IN (?,?)""",
+                (source_id, target_id),
+            ).fetchall()
+        }
+        evidence_text = normalize_topic_label(evidence["content"])
+        if (
+            source_id not in topic_rows
+            or target_id not in topic_rows
+            or topic_rows[source_id] not in evidence_text
+            or topic_rows[target_id] not in evidence_text
+        ):
+            raise ValueError("relation evidence must mention both exact topic labels")
+        relation_markers = {
+            "related_to": ("يرتبط", "علاقه", "بين", "related to"),
+            "subtopic_of": ("جزء من", "فرع من", "يندرج تحت", "subtopic"),
+            "contrasts_with": ("مقابل", "نقيض", "يختلف عن", "contrast"),
+            "continues": ("نكمل", "استمرار", "تابع", "continues"),
+            "corrects": ("تصحيح", "اقصد", "بل", "corrects"),
+            "depends_on": ("يعتمد علي", "يتوقف علي", "بشرط", "depends on"),
+        }
+        if not any(
+            marker in evidence_text for marker in relation_markers[relation]
+        ):
+            raise ValueError("user evidence does not state the requested relation")
         score = max(0.0, min(1.0, float(confidence)))
         if selected_status == "confirmed" and score < 0.9:
             raise ValueError("confirmed topic relations require confidence >= 0.9")
@@ -441,7 +469,7 @@ class ConversationArchive:
             ),
         )
         self.conn.commit()
-        if cursor.lastrowid:
+        if cursor.rowcount > 0:
             return int(cursor.lastrowid)
         row = self.conn.execute(
             """SELECT id FROM dialogue_topic_relations
