@@ -1465,3 +1465,75 @@ def test_literal_transcript_includes_clarification_and_failed_raw_turns():
     assert "بدأنا النقاش عن الفن." in transcript
     assert "هل تقصد مادة الطلاء أم الحماية؟" in transcript
     assert "ما التفصيل الذي لم تتمكن من الإجابة عنه؟" in transcript
+
+
+
+def test_saved_session_search_excludes_live_identity_before_ranking(monkeypatch):
+    from lab_v4_dev.memory import intelligence
+
+    records = [
+        {"session_id": "live-dialogue", "session_type": "dialogue"},
+        {"session_id": "saved-dialogue", "session_type": "dialogue"},
+    ]
+    loaded = []
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_index",
+        lambda: records,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state._saved_dialogue_search_content",
+        lambda item: loaded.append(item["session_id"]) or item["session_id"],
+    )
+    monkeypatch.setattr(
+        intelligence,
+        "rank_memory_records",
+        lambda query, candidates, **kwargs: candidates,
+    )
+
+    result = session_state.search_sessions(
+        "topic",
+        exclude_session_id="live-dialogue",
+    )
+
+    assert [item["session_id"] for item in result] == ["saved-dialogue"]
+    assert loaded == ["saved-dialogue"]
+
+
+def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+    from lab_v4_dev.conversation.semantic_contract import ContextTransition
+
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    live_session_id = memory.state.session_id
+    manager = ConversationManager(
+        SimpleNamespace(context=context),
+        memory,
+    )
+    calls = []
+
+    def capture_search(query, **kwargs):
+        calls.append(kwargs.get("exclude_session_id"))
+        return []
+
+    monkeypatch.setattr(session_state, "search_sessions", capture_search)
+
+    manager.finalize_route(
+        parsed={"intent": Intent.SESSION_RESTORE},
+        selected_session={"kind": "search", "query": "موضوع محفوظ"},
+        saved_session_request=True,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=memory),
+    )
+    handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="ابحث عن جلسة موضوع محفوظ",
+        session_selector={"kind": "search", "query": "موضوع محفوظ"},
+    )
+
+    assert calls == [live_session_id, live_session_id]
