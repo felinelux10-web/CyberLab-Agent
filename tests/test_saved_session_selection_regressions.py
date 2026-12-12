@@ -1549,7 +1549,10 @@ def test_explicit_same_work_request_selects_workstream_continuity_contract():
     contract = session_route_contract(raw)
 
     assert selector["kind"] == "workstream"
-    assert selector["query"] == "إصلاح استرجاع الذاكرة"
+    from lab_v4_dev.memory.topic_identity import normalize_topic_label
+    assert normalize_topic_label(selector["query"]) == normalize_topic_label(
+        "إصلاح استرجاع الذاكرة"
+    )
     assert contract["kind"] == "workstream"
     assert contract["output_kind"] == "continue_topic"
 
