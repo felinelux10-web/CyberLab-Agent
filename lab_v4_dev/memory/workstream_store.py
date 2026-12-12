@@ -129,7 +129,8 @@ class WorkstreamStore:
         self.conn.commit()
 
     def _source_message(
-        self, *, session_id: str, exchange_id: str, evidence_message_id: int | None = None
+        self, *, session_id: str, exchange_id: str,
+        evidence_message_id: int | None = None, speaker: str | None = "user",
     ):
         if evidence_message_id is not None:
             row = self.conn.execute(
@@ -137,12 +138,20 @@ class WorkstreamStore:
                    FROM conversation_messages WHERE id=?""",
                 (int(evidence_message_id),),
             ).fetchone()
+        elif speaker:
+            row = self.conn.execute(
+                """SELECT id,session_id,exchange_id,speaker,content,metadata_json
+                   FROM conversation_messages
+                   WHERE session_id=? AND exchange_id=? AND speaker=?
+                   ORDER BY id LIMIT 1""",
+                (str(session_id), str(exchange_id), str(speaker)),
+            ).fetchone()
         else:
             row = self.conn.execute(
                 """SELECT id,session_id,exchange_id,speaker,content,metadata_json
                    FROM conversation_messages
-                   WHERE session_id=? AND exchange_id=? AND speaker='user'
-                   ORDER BY id LIMIT 1""",
+                   WHERE session_id=? AND exchange_id=?
+                   ORDER BY CASE speaker WHEN 'assistant' THEN 0 ELSE 1 END,id LIMIT 1""",
                 (str(session_id), str(exchange_id)),
             ).fetchone()
         if (
@@ -267,6 +276,7 @@ class WorkstreamStore:
             session_id=session_id,
             exchange_id=exchange_id,
             evidence_message_id=evidence_message_id,
+            speaker=actor,
         )
         if str(source["speaker"] or "") != actor:
             raise ValueError("task actor must match the source message speaker")
@@ -326,6 +336,7 @@ class WorkstreamStore:
             session_id=session_id,
             exchange_id=exchange_id,
             evidence_message_id=evidence_message_id,
+            speaker=actor if actor in {"user", "assistant"} else None,
         )
         speaker = str(source["speaker"] or "")
         if actor in {"user", "assistant"} and speaker != actor:
