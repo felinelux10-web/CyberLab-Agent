@@ -161,7 +161,15 @@ class ConversationManager:
             if query:
                 try:
                     from lab_v4_dev.memory.session_state import search_sessions
-                    matches = search_sessions(query, limit=2)
+                    live_state = getattr(self.dialogue_memory, "state", None) if self.dialogue_memory else None
+                    live_session_id = str(
+                        getattr(live_state, "session_id", "") or ""
+                    ).strip()
+                    matches = search_sessions(
+                        query,
+                        limit=2,
+                        exclude_session_id=live_session_id or None,
+                    )
                     if len(matches) == 1:
                         session_id = str(matches[0].get("session_id") or "").strip()
                 except Exception:
