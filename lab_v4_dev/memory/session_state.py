@@ -601,12 +601,20 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
     ]
 
 def search_sessions(query: str = "", *, status: str | None = None,
-                    project: str | None = None, limit: int = 10) -> list:
-    """Search session metadata and the full bounded content of saved dialogues."""
+                    project: str | None = None, limit: int = 10,
+                    exclude_session_id: str | None = None) -> list:
+    """Search saved sessions, optionally excluding the active dialogue owner.
+
+    Exclusion is identity-based and happens before candidate content is loaded
+    or ranked. It never changes the durable index or the session numbering.
+    """
     from lab_v4_dev.memory.intelligence import rank_memory_records
     needle = str(query or "").strip()
+    excluded_id = str(exclude_session_id or "").strip()
     candidates = []
     for item in get_session_index():
+        if excluded_id and str(item.get("session_id") or "").strip() == excluded_id:
+            continue
         if status and str(item.get("status", "")).casefold() != str(status).casefold():
             continue
         if project and str(project).casefold() not in _session_text(item).casefold():
