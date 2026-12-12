@@ -612,7 +612,8 @@ class Agent:
             self.session.record_task()
 
         if (
-            result.get("status") == "success"
+            result.get("status") in {"success", "failed", "error", "timeout"}
+            and result.get("executed") is True
             and str(getattr(result.get("intent"), "value", result.get("intent")))
             in _RECOVERABLE_EXECUTION_INTENTS
         ):
