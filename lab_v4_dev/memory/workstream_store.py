@@ -688,10 +688,20 @@ class WorkstreamStore:
                WHERE workstream_id=? ORDER BY created_at,task_id""",
             (wanted,),
         ).fetchall()
+        task_ids = [str(item["task_id"]) for item in tasks]
+        task_events = []
+        if task_ids:
+            placeholders = ",".join("?" for _ in task_ids)
+            task_events = self.conn.execute(
+                f"""SELECT * FROM workstream_task_events
+                    WHERE task_id IN ({placeholders}) ORDER BY id""",
+                task_ids,
+            ).fetchall()
         return {
             "workstream": dict(row),
             "sessions": [dict(item) for item in sessions],
             "tasks": [dict(item) for item in tasks],
+            "task_events": [dict(item) for item in task_events],
         }
 
     def search_workstreams(self, *, project_key: str | None = None, limit: int = 50) -> list[dict]:
