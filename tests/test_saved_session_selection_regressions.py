@@ -1555,6 +1555,7 @@ def test_explicit_same_work_request_selects_workstream_continuity_contract():
     )
     assert contract["kind"] == "workstream"
     assert contract["output_kind"] == "continue_topic"
+    assert session_selector("استكمل العمل السابق")["kind"] == "workstream"
 
 
 def test_workstream_continuity_route_is_local_saved_collection_without_session_ref():
