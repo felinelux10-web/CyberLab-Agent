@@ -387,7 +387,7 @@ class ConversationManager:
             requested_output = "none"
         if route == "CLARIFY":
             requested_output = "none"
-        elif route == "L-SESSION" and session_ref is None and selector_kind not in {"collection", "list"}:
+        elif route == "L-SESSION" and session_ref is None and selector_kind not in {"collection", "list", "workstream"}:
             # Search/ambiguous selectors are not evidence yet. Keep the
             # report mode in selector metadata until an exact session resolves.
             requested_output = "none"
@@ -398,7 +398,7 @@ class ConversationManager:
         elif (
             route == "L-SESSION"
             and (
-                selector_kind == "search"
+                selector_kind in {"search", "workstream"}
                 or (
                     selector_kind in {"collection", "list"}
                     and requested_output == "report"
