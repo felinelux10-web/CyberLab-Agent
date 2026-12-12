@@ -297,3 +297,59 @@ def test_execution_checkpoint_link_keeps_raw_request_without_polluting_dialogue_
     assert archive.conn.execute(
         "SELECT COUNT(*) FROM conversation_messages"
     ).fetchone()[0] == 0
+
+
+
+def test_confirmed_workstream_continuity_propagates_only_within_same_session():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="same-session",
+        exchange_id="first-link",
+        user_text="أريد متابعة إصلاح استرجاع الذاكرة.",
+        assistant_text="سجلت الهدف.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="same-session",
+        exchange_id="first-link",
+    )
+    archive.append_exchange(
+        session_id="same-session",
+        exchange_id="explicit-continuation",
+        user_text="تابع نفس العمل.",
+        assistant_text="سأستعيد نقطة العمل.",
+    )
+    workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="same-session",
+        exchange_id="explicit-continuation",
+    )
+    workstreams.confirm_workstream(
+        workstream_id=workstream_id,
+        session_id="same-session",
+        exchange_id="explicit-continuation",
+    )
+
+    workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="same-session",
+        exchange_id="execution-follow-up",
+        source_text="شغلت اختبارات استرجاع الذاكرة.",
+        source_kind="work_checkpoint_request",
+    )
+    workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="another-session",
+        exchange_id="new-session-execution",
+        source_text="شغلت اختبارات استرجاع الذاكرة.",
+        source_kind="work_checkpoint_request",
+    )
+
+    state = workstreams.get_workstream(workstream_id)
+    links = {item["exchange_id"]: item["link_status"] for item in state["sessions"]}
+    assert links["execution-follow-up"] == "confirmed"
+    assert links["new-session-execution"] == "candidate"
