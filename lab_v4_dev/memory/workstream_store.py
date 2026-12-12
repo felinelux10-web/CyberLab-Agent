@@ -1,0 +1,426 @@
+"""Provenance-backed project workstreams and explicit task lifecycle records."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+
+from .topic_identity import normalize_topic_label
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _workstream_identity(project_key: str, title: str) -> tuple[str, str]:
+    project = os.path.realpath(os.path.expanduser(str(project_key or "").strip()))
+    normalized = normalize_topic_label(title)
+    if not project or not normalized:
+        raise ValueError("project_key and a non-empty workstream title are required")
+    digest = hashlib.sha256(
+        (project + "\0" + normalized).encode("utf-8")
+    ).hexdigest()[:24]
+    return f"workstream_{digest}", project
+
+
+class WorkstreamStore:
+    """Persist exact workstream identity, session links and auditable task transitions.
+
+    A workstream discovered from one execution is only a candidate. It becomes
+    confirmed only through a user-authored continuity statement. Task suggestions
+    remain suggestions until a user-authored approval transition is recorded.
+    """
+
+    TASK_STATUSES = {
+        "discussed", "suggested", "approved", "started",
+        "completed", "tested", "failed", "unresolved",
+    }
+    TRANSITIONS = {
+        "discussed": {"suggested", "approved", "unresolved"},
+        "suggested": {"approved", "unresolved"},
+        "approved": {"started", "unresolved"},
+        "started": {"completed", "failed", "unresolved"},
+        "completed": {"tested", "unresolved"},
+        "tested": {"unresolved"},
+        "failed": {"started", "unresolved"},
+        "unresolved": {"discussed", "suggested", "approved"},
+    }
+    APPROVAL_MARKERS = (
+        "اوافق", "أوافق", "اعتمد", "أعتمد", "نفذ", "نفّذ",
+        "ابدأ التنفيذ", "ابدأ", "approved", "approve",
+    )
+    CONTINUITY_MARKERS = (
+        "نفس المشروع", "نفس العمل", "تابع نفس", "استمرار العمل",
+        "هذا امتداد", "اربط هذه الجلسة", "نربط الجلسة",
+        "same project", "same workstream", "continue this work",
+    )
+
+    def __init__(self, database):
+        self.database = database
+        self.conn = getattr(database, "conn", None)
+        if self.conn is None:
+            raise RuntimeError("WorkstreamStore requires a connected Database")
+        self._initialize()
+
+    def _initialize(self):
+        self.conn.executescript("""
+        CREATE TABLE IF NOT EXISTS workstreams (
+            workstream_id TEXT PRIMARY KEY,
+            project_key TEXT NOT NULL,
+            normalized_key TEXT NOT NULL,
+            canonical_label TEXT NOT NULL,
+            identity_status TEXT NOT NULL DEFAULT 'candidate'
+                CHECK (identity_status IN ('candidate','confirmed','ambiguous','unresolved')),
+            lifecycle_status TEXT NOT NULL DEFAULT 'proposed'
+                CHECK (lifecycle_status IN ('proposed','active','paused','completed','failed','unresolved')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(project_key, normalized_key)
+        );
+        CREATE TABLE IF NOT EXISTS workstream_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workstream_id TEXT NOT NULL REFERENCES workstreams(workstream_id),
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            link_status TEXT NOT NULL DEFAULT 'candidate'
+                CHECK (link_status IN ('candidate','confirmed','unresolved')),
+            confidence REAL NOT NULL DEFAULT 0.5,
+            created_at TEXT NOT NULL,
+            UNIQUE(workstream_id,session_id,exchange_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_workstream_sessions_owner
+            ON workstream_sessions(workstream_id,created_at,id);
+        CREATE INDEX IF NOT EXISTS idx_workstream_sessions_session
+            ON workstream_sessions(session_id,exchange_id);
+        CREATE TABLE IF NOT EXISTS workstream_tasks (
+            task_id TEXT PRIMARY KEY,
+            workstream_id TEXT NOT NULL REFERENCES workstreams(workstream_id),
+            canonical_label TEXT NOT NULL,
+            lifecycle_status TEXT NOT NULL
+                CHECK (lifecycle_status IN ('discussed','suggested','approved','started','completed','tested','failed','unresolved')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_workstream_tasks_owner
+            ON workstream_tasks(workstream_id,lifecycle_status,updated_at);
+        CREATE TABLE IF NOT EXISTS workstream_task_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT NOT NULL REFERENCES workstream_tasks(task_id),
+            from_status TEXT,
+            to_status TEXT NOT NULL,
+            actor TEXT NOT NULL CHECK (actor IN ('user','assistant','system')),
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            verification_kind TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(task_id,to_status,session_id,exchange_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_workstream_task_events_task
+            ON workstream_task_events(task_id,id);
+        """)
+        self.conn.commit()
+
+    def _source_message(
+        self, *, session_id: str, exchange_id: str, evidence_message_id: int | None = None
+    ):
+        if evidence_message_id is not None:
+            row = self.conn.execute(
+                """SELECT id,session_id,exchange_id,speaker,content,metadata_json
+                   FROM conversation_messages WHERE id=?""",
+                (int(evidence_message_id),),
+            ).fetchone()
+        else:
+            row = self.conn.execute(
+                """SELECT id,session_id,exchange_id,speaker,content,metadata_json
+                   FROM conversation_messages
+                   WHERE session_id=? AND exchange_id=? AND speaker='user'
+                   ORDER BY id LIMIT 1""",
+                (str(session_id), str(exchange_id)),
+            ).fetchone()
+        if (
+            row is None
+            or str(row["session_id"] or "") != str(session_id or "")
+            or str(row["exchange_id"] or "") != str(exchange_id or "")
+        ):
+            raise ValueError("workstream operation requires exact source exchange provenance")
+        return row
+
+    @staticmethod
+    def _contains_any(text: str, markers: tuple[str, ...]) -> bool:
+        normalized = normalize_topic_label(text)
+        return any(normalize_topic_label(marker) in normalized for marker in markers)
+
+    def ensure_candidate_workstream(
+        self,
+        *,
+        project_key: str,
+        title: str,
+        session_id: str,
+        exchange_id: str,
+        evidence_message_id: int | None = None,
+        confidence: float = 0.65,
+    ) -> str:
+        """Create/reuse a candidate identity and attach one evidence-backed session."""
+        workstream_id, project = _workstream_identity(project_key, title)
+        normalized = normalize_topic_label(title)
+        source = self._source_message(
+            session_id=session_id,
+            exchange_id=exchange_id,
+            evidence_message_id=evidence_message_id,
+        )
+        if str(source["speaker"] or "") != "user":
+            raise ValueError("candidate workstreams must originate from a user exchange")
+        score = max(0.0, min(1.0, float(confidence)))
+        now = _now()
+        self.conn.execute(
+            """INSERT OR IGNORE INTO workstreams
+               (workstream_id,project_key,normalized_key,canonical_label,
+                identity_status,lifecycle_status,created_at,updated_at)
+               VALUES (?,?,?,?, 'candidate','proposed',?,?)""",
+            (workstream_id, project, normalized, str(title).strip(), now, now),
+        )
+        self.conn.execute(
+            """INSERT INTO workstream_sessions
+               (workstream_id,session_id,exchange_id,evidence_message_id,
+                link_status,confidence,created_at)
+               VALUES (?,?,?,?, 'candidate',?,?)
+               ON CONFLICT(workstream_id,session_id,exchange_id) DO UPDATE SET
+                 evidence_message_id=excluded.evidence_message_id,
+                 confidence=MAX(workstream_sessions.confidence,excluded.confidence)""",
+            (
+                workstream_id, str(session_id), str(exchange_id),
+                int(source["id"]), score, now,
+            ),
+        )
+        self.conn.commit()
+        return workstream_id
+
+    def confirm_workstream(
+        self,
+        *,
+        workstream_id: str,
+        session_id: str,
+        exchange_id: str,
+        evidence_message_id: int | None = None,
+    ) -> bool:
+        """Confirm cross-session identity only from an explicit user continuity statement."""
+        source = self._source_message(
+            session_id=session_id,
+            exchange_id=exchange_id,
+            evidence_message_id=evidence_message_id,
+        )
+        if str(source["speaker"] or "") != "user" or not self._contains_any(
+            str(source["content"] or ""), self.CONTINUITY_MARKERS
+        ):
+            raise ValueError("workstream confirmation requires an explicit user continuity statement")
+        link = self.conn.execute(
+            """SELECT id FROM workstream_sessions
+               WHERE workstream_id=? AND session_id=? AND exchange_id=?""",
+            (str(workstream_id), str(session_id), str(exchange_id)),
+        ).fetchone()
+        if link is None:
+            raise ValueError("workstream session link must exist before confirmation")
+        self.conn.execute(
+            """UPDATE workstreams
+               SET identity_status='confirmed',lifecycle_status='active',updated_at=?
+               WHERE workstream_id=?""",
+            (_now(), str(workstream_id)),
+        )
+        self.conn.execute(
+            """UPDATE workstream_sessions SET link_status='confirmed',confidence=1.0
+               WHERE workstream_id=? AND session_id=? AND exchange_id=?""",
+            (str(workstream_id), str(session_id), str(exchange_id)),
+        )
+        self.conn.commit()
+        return True
+
+    def create_task(
+        self,
+        *,
+        workstream_id: str,
+        title: str,
+        initial_status: str,
+        actor: str,
+        session_id: str,
+        exchange_id: str,
+        evidence_message_id: int | None = None,
+        notes: str = "",
+    ) -> str:
+        """Create only a discussed/suggested task; approval is a separate transition."""
+        status = str(initial_status or "").casefold()
+        actor = str(actor or "").casefold()
+        if status not in {"discussed", "suggested"}:
+            raise ValueError("new tasks must begin as discussed or suggested")
+        if actor not in {"user", "assistant"}:
+            raise ValueError("task source actor must be user or assistant")
+        source = self._source_message(
+            session_id=session_id,
+            exchange_id=exchange_id,
+            evidence_message_id=evidence_message_id,
+        )
+        if str(source["speaker"] or "") != actor:
+            raise ValueError("task actor must match the source message speaker")
+        normalized_title = normalize_topic_label(title)
+        normalized_evidence = normalize_topic_label(source["content"])
+        if not normalized_title or normalized_title not in normalized_evidence:
+            raise ValueError("task title must be present in its source message")
+        if self.conn.execute(
+            "SELECT 1 FROM workstreams WHERE workstream_id=?",
+            (str(workstream_id),),
+        ).fetchone() is None:
+            raise ValueError("unknown workstream identity")
+        digest = hashlib.sha256(
+            (str(workstream_id) + "\0" + normalized_title).encode("utf-8")
+        ).hexdigest()[:24]
+        task_id = f"task_{digest}"
+        now = _now()
+        self.conn.execute(
+            """INSERT OR IGNORE INTO workstream_tasks
+               (task_id,workstream_id,canonical_label,lifecycle_status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?)""",
+            (task_id, str(workstream_id), str(title).strip(), status, now, now),
+        )
+        self.conn.execute(
+            """INSERT OR IGNORE INTO workstream_task_events
+               (task_id,from_status,to_status,actor,session_id,exchange_id,
+                evidence_message_id,notes,created_at)
+               VALUES (?,NULL,?,?,?,?,?,?,?)""",
+            (
+                task_id, status, actor, str(session_id), str(exchange_id),
+                int(source["id"]), str(notes or ""), now,
+            ),
+        )
+        self.conn.commit()
+        return task_id
+
+    def transition_task(
+        self,
+        *,
+        task_id: str,
+        to_status: str,
+        actor: str,
+        session_id: str,
+        exchange_id: str,
+        evidence_message_id: int | None = None,
+        verification_kind: str | None = None,
+        notes: str = "",
+    ) -> bool:
+        """Record an evidence-backed lifecycle transition with explicit approval gates."""
+        target = str(to_status or "").casefold()
+        actor = str(actor or "").casefold()
+        if target not in self.TASK_STATUSES:
+            raise ValueError("unsupported task lifecycle status")
+        if actor not in {"user", "assistant", "system"}:
+            raise ValueError("unsupported task transition actor")
+        source = self._source_message(
+            session_id=session_id,
+            exchange_id=exchange_id,
+            evidence_message_id=evidence_message_id,
+        )
+        speaker = str(source["speaker"] or "")
+        if actor in {"user", "assistant"} and speaker != actor:
+            raise ValueError("task transition actor must match source message speaker")
+        row = self.conn.execute(
+            "SELECT lifecycle_status FROM workstream_tasks WHERE task_id=?",
+            (str(task_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError("unknown workstream task")
+        current = str(row["lifecycle_status"])
+        if target not in self.TRANSITIONS.get(current, set()):
+            raise ValueError(f"invalid task transition: {current} -> {target}")
+        content = str(source["content"] or "")
+        if target == "approved" and (
+            actor != "user" or not self._contains_any(content, self.APPROVAL_MARKERS)
+        ):
+            raise ValueError("task approval requires explicit user approval evidence")
+        if target == "started" and (
+            actor != "user" or not self._contains_any(
+                content, ("ابدأ", "نفذ", "نفّذ", "باشر", "start", "execute")
+            )
+        ):
+            raise ValueError("task start requires an explicit user execution request")
+        try:
+            metadata = json.loads(source["metadata_json"] or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            metadata = {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        response_status = str(
+            metadata.get("response_status") or metadata.get("status") or ""
+        ).casefold()
+        if target == "completed" and not (
+            bool(metadata.get("executed"))
+            and response_status in {"success", "completed"}
+        ):
+            raise ValueError("task completion requires a successful executed result")
+        if target == "tested" and not (
+            str(verification_kind or "").casefold() == "test"
+            and str(metadata.get("test_status") or "").casefold() in {"passed", "success"}
+        ):
+            raise ValueError("tested status requires explicit passing test evidence")
+        if target == "failed" and not (
+            bool(metadata.get("response_failed"))
+            or response_status in {"failed", "error", "timeout"}
+        ):
+            raise ValueError("failed status requires failure evidence")
+        now = _now()
+        cursor = self.conn.execute(
+            """INSERT OR IGNORE INTO workstream_task_events
+               (task_id,from_status,to_status,actor,session_id,exchange_id,
+                evidence_message_id,verification_kind,notes,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (
+                str(task_id), current, target, actor, str(session_id),
+                str(exchange_id), int(source["id"]), verification_kind,
+                str(notes or ""), now,
+            ),
+        )
+        if cursor.rowcount <= 0:
+            return False
+        self.conn.execute(
+            """UPDATE workstream_tasks SET lifecycle_status=?,updated_at=?
+               WHERE task_id=?""",
+            (target, now, str(task_id)),
+        )
+        self.conn.commit()
+        return True
+
+    def get_workstream(self, workstream_id: str) -> dict:
+        wanted = str(workstream_id or "").strip()
+        row = self.conn.execute(
+            "SELECT * FROM workstreams WHERE workstream_id=?",
+            (wanted,),
+        ).fetchone()
+        if row is None:
+            return {}
+        sessions = self.conn.execute(
+            """SELECT * FROM workstream_sessions
+               WHERE workstream_id=? ORDER BY created_at,id""",
+            (wanted,),
+        ).fetchall()
+        tasks = self.conn.execute(
+            """SELECT * FROM workstream_tasks
+               WHERE workstream_id=? ORDER BY created_at,task_id""",
+            (wanted,),
+        ).fetchall()
+        return {
+            "workstream": dict(row),
+            "sessions": [dict(item) for item in sessions],
+            "tasks": [dict(item) for item in tasks],
+        }
+
+    def search_workstreams(self, *, project_key: str | None = None, limit: int = 50) -> list[dict]:
+        sql = "SELECT * FROM workstreams WHERE 1=1"
+        params = []
+        if project_key:
+            sql += " AND project_key=?"
+            params.append(os.path.realpath(os.path.expanduser(str(project_key))))
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        params.append(max(1, min(200, int(limit))))
+        return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
