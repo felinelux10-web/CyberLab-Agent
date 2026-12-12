@@ -801,7 +801,7 @@ def session_selector(raw: str) -> dict:
     ))
     if workstream_continuation:
         named_workstream = re.search(
-            r"(?:نفس العمل|نفس المشروع)\s+(?:الخاص\s+ب|المتعلق\s+ب|المسمى)\s+(.+?)"
+            r"(?:نفس العمل|نفس المشروع)\s+(?:الخاص|المتعلق|المسمى)\s+(?:ب\s*)?(.+?)"
             r"(?=[؟?،؛]|$)",
             text,
         )
