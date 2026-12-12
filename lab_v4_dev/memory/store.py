@@ -148,6 +148,9 @@ class MemoryStore:
     def transition_workstream_task(self, **transition):
         return self.workstreams.transition_task(**transition)
 
+    def transition_workstream_task_from_checkpoint(self, **transition):
+        return self.workstreams.transition_task_from_checkpoint(**transition)
+
     def get_workstream(self, workstream_id: str):
         return self.workstreams.get_workstream(workstream_id)
 
