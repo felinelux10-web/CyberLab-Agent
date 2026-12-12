@@ -84,6 +84,53 @@ class ConversationArchive:
         );
         CREATE INDEX IF NOT EXISTS idx_memory_facts_subject
             ON memory_facts(subject, status);
+        CREATE TABLE IF NOT EXISTS dialogue_topics (
+            topic_id TEXT PRIMARY KEY,
+            normalized_key TEXT NOT NULL UNIQUE,
+            canonical_label TEXT NOT NULL,
+            identity_status TEXT NOT NULL DEFAULT 'candidate'
+                CHECK (identity_status IN ('candidate','resolved','ambiguous','unresolved')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS dialogue_topic_appearances (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            topic_id TEXT NOT NULL REFERENCES dialogue_topics(topic_id),
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            exchange_index INTEGER NOT NULL DEFAULT 0,
+            evidence_message_id INTEGER REFERENCES conversation_messages(id),
+            source_speaker TEXT NOT NULL DEFAULT 'user'
+                CHECK (source_speaker IN ('user','assistant')),
+            classification TEXT NOT NULL
+                CHECK (classification IN ('explicit','contextual','inferred','suggested','unresolved')),
+            confidence REAL NOT NULL DEFAULT 0.5,
+            created_at TEXT NOT NULL,
+            UNIQUE(topic_id, session_id, exchange_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_dialogue_topic_appearances_topic
+            ON dialogue_topic_appearances(topic_id, created_at, id);
+        CREATE INDEX IF NOT EXISTS idx_dialogue_topic_appearances_session
+            ON dialogue_topic_appearances(session_id, exchange_index, id);
+        CREATE TABLE IF NOT EXISTS dialogue_topic_relations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_topic_id TEXT NOT NULL REFERENCES dialogue_topics(topic_id),
+            target_topic_id TEXT NOT NULL REFERENCES dialogue_topics(topic_id),
+            relation_type TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            exchange_id TEXT NOT NULL,
+            evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            confidence REAL NOT NULL DEFAULT 0.5,
+            status TEXT NOT NULL DEFAULT 'candidate'
+                CHECK (status IN ('candidate','confirmed','unresolved')),
+            created_at TEXT NOT NULL,
+            UNIQUE(source_topic_id, target_topic_id, relation_type, session_id, exchange_id),
+            CHECK (source_topic_id <> target_topic_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_dialogue_topic_relations_source
+            ON dialogue_topic_relations(source_topic_id, status);
+        CREATE INDEX IF NOT EXISTS idx_dialogue_topic_relations_target
+            ON dialogue_topic_relations(target_topic_id, status);
         CREATE TABLE IF NOT EXISTS reusable_skills (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
