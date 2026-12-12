@@ -1565,7 +1565,7 @@ def test_workstream_continuity_route_is_local_saved_collection_without_session_r
     manager = ConversationManager(SimpleNamespace(context=context), memory)
     decision = manager.finalize_route(
         parsed={
-            "intent": Intent.SESSION_RESTORE,
+            "intent": Intent.PERSONAL_CHAT,
             "confidence": 1.0,
             "output_kind": "continue_topic",
         },
@@ -1580,6 +1580,7 @@ def test_workstream_continuity_route_is_local_saved_collection_without_session_r
     )
 
     assert decision.route == "L-SESSION"
+    assert decision.intent == Intent.SESSION_RESTORE
     assert decision.session_scope == "none"
     assert decision.session_ref is None
     assert decision.output_kind == "continue_topic"
