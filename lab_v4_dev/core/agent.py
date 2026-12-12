@@ -498,6 +498,45 @@ class Agent:
                     status=canonical_exchange.get("response_status") or result_data.get("status"),
                     metadata=exchange_metadata,
                 )
+
+                pending_workstream_id = str(
+                    result_data.get("confirm_workstream_id") or ""
+                ).strip()
+                workstreams = getattr(
+                    getattr(self, "memory", None), "workstreams", None
+                )
+                if pending_workstream_id and workstreams is not None:
+                    from lab_v4_dev.memory.workstream_store import WorkstreamStore
+                    if WorkstreamStore.is_explicit_continuity_request(
+                        canonical_exchange.get("user") or ""
+                    ):
+                        workstream_data = workstreams.get_workstream(
+                            pending_workstream_id
+                        )
+                        workstream_record = workstream_data.get("workstream") or {}
+                        user_evidence = archive.conn.execute(
+                            """SELECT id FROM conversation_messages
+                               WHERE session_id=? AND exchange_id=? AND speaker='user'
+                               ORDER BY id LIMIT 1""",
+                            (session_id, canonical_exchange["exchange_id"]),
+                        ).fetchone()
+                        if workstream_record and user_evidence is not None:
+                            workstreams.ensure_candidate_workstream(
+                                project_key=workstream_record["project_key"],
+                                title=workstream_record["canonical_label"],
+                                session_id=session_id,
+                                exchange_id=canonical_exchange["exchange_id"],
+                                evidence_message_id=user_evidence["id"],
+                                work_checkpoint_session_id=(
+                                    result_data.get("work_checkpoint_session_id")
+                                ),
+                            )
+                            workstreams.confirm_workstream(
+                                workstream_id=pending_workstream_id,
+                                session_id=session_id,
+                                exchange_id=canonical_exchange["exchange_id"],
+                                evidence_message_id=user_evidence["id"],
+                            )
         except Exception as exc:
             log.warning(f"Durable conversation archive skipped: {exc}")
 
@@ -556,7 +595,7 @@ class Agent:
             version = self._meta.get_version() if getattr(self, "_meta", None) else "unknown"
             current_file = (context or {}).get("file") or (context or {}).get("current_file")
             project_root = get_active_project_root()
-            save_recoverable_checkpoint(
+            saved_checkpoint = save_recoverable_checkpoint(
                 active_goal=topic or "عمل جاري",
                 next_step=(f"استكمال: {topic}" if topic else "استكمال الجلسة"),
                 last_files=[current_file] if current_file else [],
@@ -589,6 +628,10 @@ class Agent:
                     title=title,
                     session_id=session_id,
                     exchange_id=exchange_id,
+                    work_checkpoint_session_id=(
+                        saved_checkpoint.get("session_id")
+                        if isinstance(saved_checkpoint, dict) else None
+                    ),
                     confidence=0.65,
                 )
         except Exception as exc:
