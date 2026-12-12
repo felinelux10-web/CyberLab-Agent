@@ -138,6 +138,8 @@ class ConversationManager:
             or response_attributes.get("history_query")
         ) and domain not in {"technical", "execution", "project"} and not response_attributes.get("dialogue_feature_discussion")
         selector_kind = str(selected_session.get("kind") or "none").casefold()
+        if selector_kind == "workstream":
+            intent = Intent.SESSION_RESTORE
         session_id = str(selected_saved_session_id or selected_session.get("session_id") or "").strip()
         session_number = selected_session.get("number")
 
