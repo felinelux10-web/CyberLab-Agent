@@ -801,14 +801,14 @@ def session_selector(raw: str) -> dict:
     ))
     if workstream_continuation:
         named_workstream = re.search(
-            r"(?:نفس العمل|نفس المشروع)\\s+(?:الخاص\\s+ب|المتعلق\\s+ب|المسمى)\\s+(.+?)"
+            r"(?:نفس العمل|نفس المشروع)\s+(?:الخاص\s+ب|المتعلق\s+ب|المسمى)\s+(.+?)"
             r"(?=[؟?،؛]|$)",
             text,
         )
         return {
             "kind": "workstream",
             "query": (
-                named_workstream.group(1).strip(" \\t\\r\\n.,،؛:!?؟")
+                named_workstream.group(1).strip(" \t\r\n.,،؛:!?؟")
                 if named_workstream else ""
             ),
             "report_mode": "progress",
