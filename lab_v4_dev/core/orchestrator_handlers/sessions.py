@@ -39,6 +39,137 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             # The finalized output contract is authoritative. Preserve
             # narrower factual-recall, topic-list and stop-point submodes.
             report_mode = "summary"
+    if selector.get("kind") == "workstream":
+        from lab_v4_dev.core.project_context import get_active_project_root
+        from lab_v4_dev.memory.topic_identity import normalize_topic_label
+        from lab_v4_dev.memory.workstream_store import WorkstreamStore
+
+        agent = getattr(orchestrator, "agent", None)
+        memory = getattr(agent, "memory", None)
+        workstreams = getattr(memory, "workstreams", None)
+        project_root = get_active_project_root()
+        if workstreams is None or not project_root:
+            return {
+                "status": "needs_clarification",
+                "intent": intent,
+                "source": "local_workstream_continuity",
+                "executed": False,
+                "text": "لا تتوفر هوية مشروع نشطة يمكن ربط استمرار العمل بها.",
+            }
+        if not WorkstreamStore.is_explicit_continuity_request(raw):
+            return {
+                "status": "needs_clarification",
+                "intent": intent,
+                "source": "local_workstream_continuity",
+                "executed": False,
+                "text": "يلزم طلب صريح لمتابعة مسار العمل نفسه قبل استعادة نقطة عمل محفوظة.",
+            }
+
+        candidates = workstreams.search_workstreams(project_key=project_root)
+        query = normalize_topic_label(selector.get("query") or "")
+        if query:
+            candidates = [
+                item for item in candidates
+                if query in normalize_topic_label(item.get("canonical_label"))
+            ]
+        confirmed = [
+            item for item in candidates
+            if str(item.get("identity_status") or "") == "confirmed"
+        ]
+        if len(candidates) == 1:
+            selected = candidates[0]
+        elif len(confirmed) == 1:
+            selected = confirmed[0]
+        else:
+            names = [
+                str(item.get("canonical_label") or "مسار بلا عنوان")
+                for item in candidates[:5]
+            ]
+            if not candidates:
+                message = "لا يوجد مسار عمل محفوظ لهذا المشروع بعد. اذكر العمل الذي تريد ربطه بمسار مستمر."
+            else:
+                message = (
+                    "يوجد أكثر من مسار عمل محتمل؛ حدّد عنوان المسار حتى لا أستعيد سياقًا غير مقصود: "
+                    + "، ".join(names)
+                )
+            return {
+                "status": "needs_clarification",
+                "intent": intent,
+                "source": "local_workstream_continuity",
+                "executed": False,
+                "workstream_candidates": candidates[:5],
+                "text": message,
+            }
+
+        workstream_id = str(selected.get("workstream_id") or "")
+        workstream = workstreams.get_workstream(workstream_id)
+        links = sorted(
+            workstream.get("sessions") or [],
+            key=lambda item: str(item.get("created_at") or ""),
+            reverse=True,
+        )
+        checkpoint_id = next(
+            (
+                str(item.get("work_checkpoint_session_id") or "").strip()
+                for item in links
+                if str(item.get("work_checkpoint_session_id") or "").strip()
+            ),
+            "",
+        )
+        checkpoint = get_session_by_id(checkpoint_id) if checkpoint_id else None
+        recoverable = recoverable_work_checkpoint(checkpoint)
+        if not recoverable:
+            return {
+                "status": "needs_clarification",
+                "intent": intent,
+                "source": "local_workstream_continuity",
+                "executed": False,
+                "workstream_id": workstream_id,
+                "text": (
+                    "عُثر على مسار العمل، لكن لا توجد نقطة تنفيذ قابلة للاستعادة "
+                    "ومدعومة بملف موجود أو نية تنفيذ محفوظة."
+                ),
+            }
+        restored = bool(
+            agent
+            and callable(getattr(agent, "restore_session_snapshot", None))
+            and agent.restore_session_snapshot(
+                recoverable["checkpoint"],
+                explicit_saved_session=True,
+            )
+        )
+        if not restored:
+            return {
+                "status": "needs_clarification",
+                "intent": intent,
+                "source": "local_workstream_continuity",
+                "executed": False,
+                "workstream_id": workstream_id,
+                "text": "تم العثور على نقطة العمل، لكن تعذر استعادة سياق التنفيذ بأمان.",
+            }
+        checkpoint_data = recoverable["checkpoint"]
+        next_step = str(recoverable.get("next_step") or checkpoint_data.get("next_step") or "")
+        goal = str(recoverable.get("goal") or checkpoint_data.get("active_goal") or "")
+        return {
+            "status": "success",
+            "intent": intent,
+            "source": "local_workstream_continuity",
+            "output_kind": "continue_topic",
+            "evidence_scope": "saved_sessions",
+            "context_action": "restore_workstream_checkpoint",
+            "executed": False,
+            "workstream_id": workstream_id,
+            "confirm_workstream_id": workstream_id,
+            "work_checkpoint_session_id": checkpoint_id,
+            "text": (
+                f"تمت استعادة مسار العمل: {selected.get('canonical_label')}.\\n"
+                f"- الهدف المحفوظ: {goal or 'غير محدد'}\\n"
+                f"- الخطوة التالية المحفوظة: {next_step or 'غير محددة'}\\n"
+                f"- حالة نقطة العمل: {checkpoint_data.get('status') or 'غير محددة'}\\n"
+                "لم أبدأ تنفيذ الخطوة التالية؛ الاستعادة أعادت السياق فقط."
+            ),
+        }
+
     if selector.get("kind") == "count":
         counts = get_session_type_counts()
         return {
