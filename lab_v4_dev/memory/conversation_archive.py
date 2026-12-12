@@ -382,6 +382,31 @@ class ConversationArchive:
         ).fetchall()
         return {"topic": dict(topic), "appearances": [dict(row) for row in rows]}
 
+    def get_topic_relations(
+        self,
+        topic_id: str,
+        *,
+        include_unconfirmed: bool = False,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Return topic edges with both labels and their original user evidence."""
+        wanted = str(topic_id or "").strip()
+        status_clause = "" if include_unconfirmed else "AND r.status='confirmed'"
+        rows = self.conn.execute(
+            f"""SELECT r.*,s.canonical_label AS source_label,
+                       t.canonical_label AS target_label,
+                       m.content AS evidence_text,m.speaker AS evidence_speaker
+                FROM dialogue_topic_relations r
+                JOIN dialogue_topics s ON s.topic_id=r.source_topic_id
+                JOIN dialogue_topics t ON t.topic_id=r.target_topic_id
+                LEFT JOIN conversation_messages m ON m.id=r.evidence_message_id
+                WHERE (r.source_topic_id=? OR r.target_topic_id=?)
+                  {status_clause}
+                ORDER BY r.created_at,r.id LIMIT ?""",
+            (wanted, wanted, max(1, min(500, int(limit)))),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def record_topic_relation(
         self,
         *,
