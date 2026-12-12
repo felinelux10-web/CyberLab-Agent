@@ -124,7 +124,9 @@ class WorkstreamStore:
             actor TEXT NOT NULL CHECK (actor IN ('user','assistant','system')),
             session_id TEXT NOT NULL,
             exchange_id TEXT NOT NULL,
-            evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            evidence_message_id INTEGER REFERENCES conversation_messages(id),
+            work_checkpoint_session_id TEXT,
+            evidence_kind TEXT NOT NULL DEFAULT 'dialogue_message',
             verification_kind TEXT,
             notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
@@ -149,6 +151,66 @@ class WorkstreamStore:
             self.conn.execute(
                 "ALTER TABLE workstream_sessions ADD COLUMN evidence_text TEXT"
             )
+        event_columns = {
+            str(row[1]): {"notnull": bool(row[3]), "type": str(row[2])}
+            for row in self.conn.execute(
+                "PRAGMA table_info(workstream_task_events)"
+            ).fetchall()
+        }
+        if event_columns.get("evidence_message_id", {}).get("notnull"):
+            # Earlier experimental schema required a dialogue message. Rebuild
+            # it additively so real work-checkpoint evidence can be referenced
+            # without fabricating a conversation_messages row.
+            self.conn.execute("DROP INDEX IF EXISTS idx_workstream_task_events_task")
+            self.conn.execute(
+                "ALTER TABLE workstream_task_events RENAME TO workstream_task_events_legacy"
+            )
+            self.conn.execute("""
+                CREATE TABLE workstream_task_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id TEXT NOT NULL REFERENCES workstream_tasks(task_id),
+                    from_status TEXT,
+                    to_status TEXT NOT NULL,
+                    actor TEXT NOT NULL CHECK (actor IN ('user','assistant','system')),
+                    session_id TEXT NOT NULL,
+                    exchange_id TEXT NOT NULL,
+                    evidence_message_id INTEGER REFERENCES conversation_messages(id),
+                    work_checkpoint_session_id TEXT,
+                    evidence_kind TEXT NOT NULL DEFAULT 'dialogue_message',
+                    verification_kind TEXT,
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(task_id,to_status,session_id,exchange_id)
+                )
+            """)
+            self.conn.execute(
+                """INSERT INTO workstream_task_events
+                   (id,task_id,from_status,to_status,actor,session_id,exchange_id,
+                    evidence_message_id,verification_kind,notes,created_at)
+                   SELECT id,task_id,from_status,to_status,actor,session_id,exchange_id,
+                          evidence_message_id,verification_kind,notes,created_at
+                   FROM workstream_task_events_legacy"""
+            )
+            self.conn.execute("DROP TABLE workstream_task_events_legacy")
+            event_columns = {
+                str(row[1])
+                for row in self.conn.execute(
+                    "PRAGMA table_info(workstream_task_events)"
+                ).fetchall()
+            }
+        else:
+            event_columns = set(event_columns)
+        if "work_checkpoint_session_id" not in event_columns:
+            self.conn.execute(
+                "ALTER TABLE workstream_task_events ADD COLUMN work_checkpoint_session_id TEXT"
+            )
+        if "evidence_kind" not in event_columns:
+            self.conn.execute(
+                "ALTER TABLE workstream_task_events ADD COLUMN evidence_kind TEXT NOT NULL DEFAULT 'dialogue_message'"
+            )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_workstream_task_events_task ON workstream_task_events(task_id,id)"
+        )
         self.conn.commit()
 
     def _source_message(
