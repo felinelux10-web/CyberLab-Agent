@@ -265,7 +265,17 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             return {"status": "success", "intent": intent,
                     "text": "لم أجد جلسة بهذا المعرّف."}
     elif selector.get("kind") == "search":
-        candidates = search_sessions(selector.get("query", raw), limit=5)
+        services = getattr(orchestrator, "services", None)
+        dialogue_memory = getattr(services, "dialogue_memory", None)
+        live_state = getattr(dialogue_memory, "state", None)
+        live_session_id = str(
+            getattr(live_state, "session_id", "") or ""
+        ).strip()
+        candidates = search_sessions(
+            selector.get("query", raw),
+            limit=5,
+            exclude_session_id=live_session_id or None,
+        )
         if not candidates:
             return {"status": "success", "intent": intent,
                     "text": "لم أجد جلسة محفوظة تطابق الموضوع المطلوب."}
