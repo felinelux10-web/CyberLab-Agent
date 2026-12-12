@@ -88,6 +88,7 @@ class WorkstreamStore:
             session_id TEXT NOT NULL,
             exchange_id TEXT NOT NULL,
             evidence_message_id INTEGER NOT NULL REFERENCES conversation_messages(id),
+            work_checkpoint_session_id TEXT,
             link_status TEXT NOT NULL DEFAULT 'candidate'
                 CHECK (link_status IN ('candidate','confirmed','unresolved')),
             confidence REAL NOT NULL DEFAULT 0.5,
@@ -126,6 +127,14 @@ class WorkstreamStore:
         CREATE INDEX IF NOT EXISTS idx_workstream_task_events_task
             ON workstream_task_events(task_id,id);
         """)
+        columns = {
+            str(row[1])
+            for row in self.conn.execute("PRAGMA table_info(workstream_sessions)").fetchall()
+        }
+        if "work_checkpoint_session_id" not in columns:
+            self.conn.execute(
+                "ALTER TABLE workstream_sessions ADD COLUMN work_checkpoint_session_id TEXT"
+            )
         self.conn.commit()
 
     def _source_message(
@@ -175,6 +184,7 @@ class WorkstreamStore:
         session_id: str,
         exchange_id: str,
         evidence_message_id: int | None = None,
+        work_checkpoint_session_id: str | None = None,
         confidence: float = 0.65,
     ) -> str:
         """Create/reuse a candidate identity and attach one evidence-backed session."""
@@ -199,14 +209,20 @@ class WorkstreamStore:
         self.conn.execute(
             """INSERT INTO workstream_sessions
                (workstream_id,session_id,exchange_id,evidence_message_id,
-                link_status,confidence,created_at)
-               VALUES (?,?,?,?, 'candidate',?,?)
+                work_checkpoint_session_id,link_status,confidence,created_at)
+               VALUES (?,?,?,?,?, 'candidate',?,?)
                ON CONFLICT(workstream_id,session_id,exchange_id) DO UPDATE SET
                  evidence_message_id=excluded.evidence_message_id,
+                 work_checkpoint_session_id=COALESCE(
+                   excluded.work_checkpoint_session_id,
+                   workstream_sessions.work_checkpoint_session_id
+                 ),
                  confidence=MAX(workstream_sessions.confidence,excluded.confidence)""",
             (
                 workstream_id, str(session_id), str(exchange_id),
-                int(source["id"]), score, now,
+                int(source["id"]),
+                str(work_checkpoint_session_id or "").strip() or None,
+                score, now,
             ),
         )
         self.conn.commit()
