@@ -176,6 +176,10 @@ class WorkstreamStore:
         normalized = normalize_topic_label(text)
         return any(normalize_topic_label(marker) in normalized for marker in markers)
 
+    @classmethod
+    def is_explicit_continuity_request(cls, text: str) -> bool:
+        return cls._contains_any(text, cls.CONTINUITY_MARKERS)
+
     def ensure_candidate_workstream(
         self,
         *,
