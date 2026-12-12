@@ -29,6 +29,11 @@ def _audit_path() -> str:
     return AUDIT_FILE
 
 
+def audit_file_path() -> str:
+    """Return the canonical audit destination shared by all audit writers."""
+    return _audit_path()
+
+
 @dataclass
 class EventRecord:
     timestamp: str
