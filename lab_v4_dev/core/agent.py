@@ -455,6 +455,9 @@ class Agent:
                     ):
                         new_exchanges.append(item)
             canonical_exchange = new_exchanges[-1] if new_exchanges else None
+            workstreams = getattr(
+                getattr(self, "memory", None), "workstreams", None
+            )
             if (
                 archive is not None
                 and session_id
