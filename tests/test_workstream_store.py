@@ -1,0 +1,275 @@
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+
+from lab_v4_dev.memory.conversation_archive import ConversationArchive
+from lab_v4_dev.memory.workstream_store import WorkstreamStore
+
+
+def make_stores():
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    database = SimpleNamespace(conn=connection)
+    archive = ConversationArchive(database)
+    workstreams = WorkstreamStore(database)
+    return archive, workstreams
+
+
+def test_candidate_workstream_is_exact_project_scoped_and_requires_user_confirmation():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="work-session-1",
+        exchange_id="work-exchange-1",
+        user_text="أريد متابعة إصلاح استرجاع الذاكرة.",
+        assistant_text="سأتعامل معه كهدف عمل جارٍ.",
+    )
+
+    first_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="work-session-1",
+        exchange_id="work-exchange-1",
+    )
+    first = workstreams.get_workstream(first_id)
+    assert first["workstream"]["identity_status"] == "candidate"
+    assert first["workstream"]["lifecycle_status"] == "proposed"
+    assert first["sessions"][0]["link_status"] == "candidate"
+
+    archive.append_exchange(
+        session_id="work-session-2",
+        exchange_id="work-exchange-2",
+        user_text="تابع نفس العمل الخاص بإصلاح استرجاع الذاكرة.",
+        assistant_text="سأربط الجلسة بالعمل السابق بعد تأكيدك.",
+    )
+    second_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="work-session-2",
+        exchange_id="work-exchange-2",
+    )
+    assert second_id == first_id
+    assert workstreams.confirm_workstream(
+        workstream_id=first_id,
+        session_id="work-session-2",
+        exchange_id="work-exchange-2",
+    )
+
+    confirmed = workstreams.get_workstream(first_id)
+    assert confirmed["workstream"]["identity_status"] == "confirmed"
+    assert confirmed["workstream"]["lifecycle_status"] == "active"
+    assert len(confirmed["sessions"]) == 2
+    assert confirmed["sessions"][1]["link_status"] == "confirmed"
+
+
+def test_workstream_confirmation_rejects_implicit_or_assistant_only_evidence():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="work-session",
+        exchange_id="work-start",
+        user_text="أريد إصلاح مسار استرجاع الجلسات.",
+        assistant_text="سأراجع المسار.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح مسار استرجاع الجلسات",
+        session_id="work-session",
+        exchange_id="work-start",
+    )
+    archive.append_exchange(
+        session_id="work-session",
+        exchange_id="work-implicit",
+        user_text="أكمل من حيث توقفنا.",
+        assistant_text="هذا هو نفس العمل السابق.",
+    )
+    workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح مسار استرجاع الجلسات",
+        session_id="work-session",
+        exchange_id="work-implicit",
+    )
+    with pytest.raises(ValueError, match="explicit user continuity"):
+        workstreams.confirm_workstream(
+            workstream_id=workstream_id,
+            session_id="work-session",
+            exchange_id="work-implicit",
+        )
+
+
+def test_task_lifecycle_separates_suggestion_approval_execution_and_testing():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-origin",
+        user_text="أريد إصلاح استرجاع الذاكرة.",
+        assistant_text="سأقترح خطوة تالية.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح استرجاع الذاكرة",
+        session_id="task-session",
+        exchange_id="task-origin",
+    )
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-suggestion",
+        user_text="ما الخطوة المقترحة؟",
+        assistant_text="إضافة اختبار استرجاع محفوظ.",
+    )
+    task_id = workstreams.create_task(
+        workstream_id=workstream_id,
+        title="إضافة اختبار استرجاع محفوظ",
+        initial_status="suggested",
+        actor="assistant",
+        session_id="task-session",
+        exchange_id="task-suggestion",
+    )
+
+    with pytest.raises(ValueError, match="explicit user approval"):
+        workstreams.transition_task(
+            task_id=task_id,
+            to_status="approved",
+            actor="assistant",
+            session_id="task-session",
+            exchange_id="task-suggestion",
+        )
+
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-approval",
+        user_text="أوافق على إضافة اختبار استرجاع محفوظ.",
+        assistant_text="تم تسجيل موافقتك.",
+    )
+    assert workstreams.transition_task(
+        task_id=task_id,
+        to_status="approved",
+        actor="user",
+        session_id="task-session",
+        exchange_id="task-approval",
+    )
+
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-start",
+        user_text="ابدأ تنفيذ إضافة اختبار استرجاع محفوظ.",
+        assistant_text="سأبدأ التنفيذ.",
+    )
+    assert workstreams.transition_task(
+        task_id=task_id,
+        to_status="started",
+        actor="user",
+        session_id="task-session",
+        exchange_id="task-start",
+    )
+
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-complete",
+        user_text="نفذت المهمة.",
+        assistant_text="تم تنفيذ المهمة بنجاح.",
+        metadata={"executed": True, "response_status": "success"},
+    )
+    assert workstreams.transition_task(
+        task_id=task_id,
+        to_status="completed",
+        actor="assistant",
+        session_id="task-session",
+        exchange_id="task-complete",
+    )
+
+    archive.append_exchange(
+        session_id="task-session",
+        exchange_id="task-tested",
+        user_text="تحققت من الاختبارات.",
+        assistant_text="اختبارات المهمة نجحت.",
+        metadata={"test_status": "passed", "response_status": "success"},
+    )
+    assert workstreams.transition_task(
+        task_id=task_id,
+        to_status="tested",
+        actor="assistant",
+        session_id="task-session",
+        exchange_id="task-tested",
+        verification_kind="test",
+    )
+
+    state = workstreams.get_workstream(workstream_id)
+    assert state["tasks"][0]["lifecycle_status"] == "tested"
+    events = archive.conn.execute(
+        "SELECT to_status FROM workstream_task_events WHERE task_id=? ORDER BY id",
+        (task_id,),
+    ).fetchall()
+    assert [row["to_status"] for row in events] == [
+        "suggested", "approved", "started", "completed", "tested",
+    ]
+
+
+def test_task_cannot_be_marked_completed_without_executed_success_evidence():
+    archive, workstreams = make_stores()
+    archive.append_exchange(
+        session_id="task-fail-session",
+        exchange_id="task-fail-origin",
+        user_text="أريد إصلاح تنظيف الهاتف.",
+        assistant_text="سأراجع الوظيفة.",
+    )
+    workstream_id = workstreams.ensure_candidate_workstream(
+        project_key="/projects/cyberlab",
+        title="إصلاح تنظيف الهاتف",
+        session_id="task-fail-session",
+        exchange_id="task-fail-origin",
+    )
+    archive.append_exchange(
+        session_id="task-fail-session",
+        exchange_id="task-fail-suggestion",
+        user_text="ما الخطوة؟",
+        assistant_text="إضافة اختبار تنظيف مؤكد.",
+    )
+    task_id = workstreams.create_task(
+        workstream_id=workstream_id,
+        title="إضافة اختبار تنظيف مؤكد",
+        initial_status="suggested",
+        actor="assistant",
+        session_id="task-fail-session",
+        exchange_id="task-fail-suggestion",
+    )
+    archive.append_exchange(
+        session_id="task-fail-session",
+        exchange_id="task-fail-approval",
+        user_text="أوافق على إضافة اختبار تنظيف مؤكد.",
+        assistant_text="تمت الموافقة.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="approved",
+        actor="user",
+        session_id="task-fail-session",
+        exchange_id="task-fail-approval",
+    )
+    archive.append_exchange(
+        session_id="task-fail-session",
+        exchange_id="task-fail-start",
+        user_text="ابدأ إضافة اختبار تنظيف مؤكد.",
+        assistant_text="بدأت.",
+    )
+    workstreams.transition_task(
+        task_id=task_id,
+        to_status="started",
+        actor="user",
+        session_id="task-fail-session",
+        exchange_id="task-fail-start",
+    )
+    archive.append_exchange(
+        session_id="task-fail-session",
+        exchange_id="task-fail-result",
+        user_text="هل انتهيت؟",
+        assistant_text="قد تكون المهمة جاهزة.",
+        metadata={"response_status": "success", "executed": False},
+    )
+    with pytest.raises(ValueError, match="successful executed result"):
+        workstreams.transition_task(
+            task_id=task_id,
+            to_status="completed",
+            actor="assistant",
+            session_id="task-fail-session",
+            exchange_id="task-fail-result",
+        )
