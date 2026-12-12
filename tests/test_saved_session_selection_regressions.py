@@ -1538,3 +1538,163 @@ def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
     )
 
     assert calls == [live_session_id, live_session_id]
+
+
+
+def test_explicit_same_work_request_selects_workstream_continuity_contract():
+    from lab_v4_dev.memory.session_state import session_route_contract, session_selector
+
+    raw = "تابع نفس العمل الخاص بإصلاح استرجاع الذاكرة"
+    selector = session_selector(raw)
+    contract = session_route_contract(raw)
+
+    assert selector["kind"] == "workstream"
+    assert selector["query"] == "إصلاح استرجاع الذاكرة"
+    assert contract["kind"] == "workstream"
+    assert contract["output_kind"] == "continue_topic"
+
+
+def test_workstream_continuity_route_is_local_saved_collection_without_session_ref():
+    from lab_v4_dev.conversation.semantic_contract import ContextTransition
+
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    manager = ConversationManager(SimpleNamespace(context=context), memory)
+    decision = manager.finalize_route(
+        parsed={
+            "intent": Intent.SESSION_RESTORE,
+            "confidence": 1.0,
+            "output_kind": "continue_topic",
+        },
+        selected_session={
+            "kind": "workstream",
+            "output_kind": "continue_topic",
+            "report_mode": "progress",
+        },
+        saved_session_request=True,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "L-SESSION"
+    assert decision.session_scope == "none"
+    assert decision.session_ref is None
+    assert decision.output_kind == "continue_topic"
+    assert decision.evidence_scope == "saved_sessions"
+    assert decision.provider_allowed is False
+
+
+def test_workstream_continuity_restores_only_one_explicit_candidate(monkeypatch):
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+
+    workstream = {
+        "workstream_id": "workstream-one",
+        "project_key": "/project/cyberlab",
+        "canonical_label": "إصلاح استرجاع الذاكرة",
+        "identity_status": "candidate",
+        "lifecycle_status": "proposed",
+    }
+
+    class FakeWorkstreams:
+        def search_workstreams(self, **kwargs):
+            return [workstream]
+
+        def get_workstream(self, workstream_id):
+            return {
+                "workstream": workstream,
+                "sessions": [{
+                    "work_checkpoint_session_id": "work-checkpoint-1",
+                    "created_at": "2026-12-12T10:00:00",
+                }],
+                "tasks": [],
+            }
+
+    restored = []
+    agent = SimpleNamespace(
+        memory=SimpleNamespace(workstreams=FakeWorkstreams()),
+        restore_session_snapshot=lambda checkpoint, **kwargs: restored.append(
+            checkpoint
+        ) or True,
+    )
+    orchestrator = SimpleNamespace(agent=agent)
+    checkpoint = {
+        "session_id": "work-checkpoint-1",
+        "session_type": "work",
+        "active_goal": "إصلاح استرجاع الذاكرة",
+        "next_step": "تشغيل اختبارات الاسترجاع",
+        "status": "paused",
+    }
+    monkeypatch.setattr(
+        "lab_v4_dev.core.project_context.get_active_project_root",
+        lambda: "/project/cyberlab",
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_by_id",
+        lambda session_id: checkpoint if session_id == "work-checkpoint-1" else None,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.recoverable_work_checkpoint",
+        lambda value: {
+            "checkpoint": value,
+            "goal": value["active_goal"],
+            "next_step": value["next_step"],
+            "file": None,
+            "intent": "run_tests",
+        },
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="تابع نفس العمل",
+        session_selector={"kind": "workstream", "query": ""},
+    )
+
+    assert result["status"] == "success"
+    assert result["workstream_id"] == "workstream-one"
+    assert result["confirm_workstream_id"] == "workstream-one"
+    assert result["executed"] is False
+    assert len(restored) == 1
+    assert "لم أبدأ تنفيذ الخطوة التالية" in result["text"]
+
+
+def test_workstream_continuity_asks_when_multiple_candidates_are_unresolved(monkeypatch):
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+
+    class FakeWorkstreams:
+        def search_workstreams(self, **kwargs):
+            return [
+                {
+                    "workstream_id": "workstream-one",
+                    "canonical_label": "إصلاح استرجاع الذاكرة",
+                    "identity_status": "candidate",
+                },
+                {
+                    "workstream_id": "workstream-two",
+                    "canonical_label": "إصلاح تنظيف الهاتف",
+                    "identity_status": "candidate",
+                },
+            ]
+
+    restored = []
+    orchestrator = SimpleNamespace(
+        agent=SimpleNamespace(
+            memory=SimpleNamespace(workstreams=FakeWorkstreams()),
+            restore_session_snapshot=lambda *args, **kwargs: restored.append(True),
+        )
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.core.project_context.get_active_project_root",
+        lambda: "/project/cyberlab",
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="تابع نفس العمل",
+        session_selector={"kind": "workstream", "query": ""},
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert "أكثر من مسار عمل" in result["text"]
+    assert restored == []
