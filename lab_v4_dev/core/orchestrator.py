@@ -219,7 +219,7 @@ class Orchestrator:
                 parsed_intent == Intent.SESSION_RESTORE
                 or (
                     parsed_intent == Intent.RESUME
-                    and selector_kind in {"number", "id", "latest", "previous_dialogue", "search", "list"}
+                    and selector_kind in {"number", "id", "latest", "previous_dialogue", "search", "list", "workstream"}
                 )
             )
             if saved_session_operation and authorized_route != "L-SESSION":
@@ -286,7 +286,7 @@ class Orchestrator:
                     evidence_scope == "saved_session" and session_ref is not None
                 ) or (
                     evidence_scope == "saved_sessions"
-                    and selector_kind == "list"
+                    and selector_kind in {"list", "workstream"}
                     and session_ref is None
                 )
                 if not valid_scope:
