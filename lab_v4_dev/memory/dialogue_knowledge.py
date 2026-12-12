@@ -10,6 +10,8 @@ import math
 import hashlib as _hashlib
 from typing import Any
 
+from lab_v4_dev.memory.topic_identity import topic_id_for_label
+
 
 KNOWLEDGE_SCHEMA_VERSION = 5
 
@@ -474,7 +476,8 @@ def extract_exchange_knowledge(
                     }
                     for fact in _extract_structured_facts(sentence)
                 ],
-                "topic_id": target or None,
+                "topic_id": topic_id_for_label(target) if target else None,
+                "topic_label": target or None,
                 "concept_links": [target] if target else [],
                 "temporal_order": [int(exchange_index or 0) + 1, sentence_index],
                 "timestamp": timestamp or None,
