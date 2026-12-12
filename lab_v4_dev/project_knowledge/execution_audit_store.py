@@ -77,7 +77,8 @@ class ExecutionAuditStore:
         """Compatibility API: merge records instead of replacing the journal."""
         entries = _load_audit_file(str(self.path))
         count_before = len(entries)
-        for item in logs if isinstance(logs, (list, tuple)) else []:
+        items = logs if isinstance(logs, (list, tuple)) else []
+        for item in items:
             record = self._canonical_record(item)
             if record not in entries:
                 entries.append(record)
