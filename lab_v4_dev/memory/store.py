@@ -133,6 +133,9 @@ class MemoryStore:
     def record_topic_relation(self, **relation):
         return self.conversations.record_topic_relation(**relation)
 
+    def get_topic_relations(self, topic_id: str, **filters):
+        return self.conversations.get_topic_relations(topic_id, **filters)
+
     def ensure_candidate_workstream(self, **workstream):
         return self.workstreams.ensure_candidate_workstream(**workstream)
 
