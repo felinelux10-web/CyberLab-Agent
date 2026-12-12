@@ -15,8 +15,11 @@ def _now() -> str:
 
 
 def _workstream_identity(project_key: str, title: str) -> tuple[str, str]:
-    project = os.path.realpath(os.path.expanduser(str(project_key or "").strip()))
+    raw_project = str(project_key or "").strip()
     normalized = normalize_topic_label(title)
+    if not raw_project or not normalized:
+        raise ValueError("project_key and a non-empty workstream title are required")
+    project = os.path.realpath(os.path.expanduser(raw_project))
     if not project or not normalized:
         raise ValueError("project_key and a non-empty workstream title are required")
     digest = hashlib.sha256(
@@ -258,6 +261,8 @@ class WorkstreamStore:
             raise ValueError("new tasks must begin as discussed or suggested")
         if actor not in {"user", "assistant"}:
             raise ValueError("task source actor must be user or assistant")
+        if (status, actor) not in {("discussed", "user"), ("suggested", "assistant")}:
+            raise ValueError("discussed tasks must come from users and suggestions from the assistant")
         source = self._source_message(
             session_id=session_id,
             exchange_id=exchange_id,
@@ -382,6 +387,7 @@ class WorkstreamStore:
             ),
         )
         if cursor.rowcount <= 0:
+            self.conn.commit()
             return False
         self.conn.execute(
             """UPDATE workstream_tasks SET lifecycle_status=?,updated_at=?
