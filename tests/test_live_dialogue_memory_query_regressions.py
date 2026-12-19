@@ -352,6 +352,10 @@ def test_knowledge_base_requires_explicit_consent_and_does_not_call_it_validatio
     assert knowledge_base.store("SQL Injection", answer, confirmed=False) is False
     assert knowledge_base._load().get("records", {}) == {}
 
+    from lab_v4_dev.dni import knowledge_router
+    assert knowledge_router.store_cyber_kb("SQL Injection", answer) is False
+    assert knowledge_base._load().get("records", {}) == {}
+
     assert knowledge_base.store(
         "SQL Injection",
         answer,
