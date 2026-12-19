@@ -336,14 +336,12 @@ def test_process_recalls_user_stated_project_from_live_dialogue_evidence(monkeyp
 
 
 
-def test_knowledge_base_requires_explicit_consent_and_does_not_call_it_validation(monkeypatch, tmp_path):
+def test_knowledge_base_requires_explicit_consent_and_does_not_call_it_validation(monkeypatch):
     from lab_v4_dev.awareness import knowledge_base
 
-    monkeypatch.setattr(
-        knowledge_base,
-        "_kb_path",
-        lambda: str(tmp_path / "knowledge.json"),
-    )
+    data = {"schema_version": knowledge_base.KB_SCHEMA_VERSION, "records": {}}
+    monkeypatch.setattr(knowledge_base, "_load", lambda: data)
+    monkeypatch.setattr(knowledge_base, "_save", lambda value: data.update(value))
     answer = (
         "SQL injection is a vulnerability in which untrusted input changes the "
         "structure of a database query. Parameterized queries keep SQL code and "
