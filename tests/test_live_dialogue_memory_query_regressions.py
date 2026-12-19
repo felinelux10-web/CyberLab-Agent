@@ -251,3 +251,31 @@ def test_unknown_book_and_page_question_uses_user_memory_and_abstains(monkeypatc
     assert memory_searches
     assert gateway_calls == []
     assert orchestrator_calls == []
+
+
+
+def test_skip_save_choice_clears_pending_state_and_does_not_capture_next_turn():
+    from lab_v4_dev.core.orchestrator_handlers.knowledge import handle_skip_kb
+
+    context = ContextStore()
+    context.pending_save = "شرح تقني معلق"
+    context.last_result = {
+        "text": "شرح تقني",
+        "pending_save": "شرح تقني معلق",
+        "pending_confirmation": {"kind": "save_kb"},
+    }
+    memory = DialogueMemory(context)
+    manager = ConversationManager(SimpleNamespace(context=context), memory)
+    orchestrator = SimpleNamespace(context=context)
+
+    assert manager._pending_confirmation_intent("تجاوز") == Intent.SKIP_KB
+    assert manager._pending_confirmation_intent("لا") == Intent.SKIP_KB
+    assert manager._pending_confirmation_intent("نعم") == Intent.SAVE_KB
+
+    result = handle_skip_kb(orchestrator, Intent.SKIP_KB, raw="تجاوز")
+
+    assert result["status"] == "success"
+    assert context.pending_save is None
+    assert "pending_save" not in context.last_result
+    assert "pending_confirmation" not in context.last_result
+    assert manager._pending_confirmation_intent("مرحبا") is None
