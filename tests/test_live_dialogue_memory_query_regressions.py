@@ -72,3 +72,74 @@ def test_live_recall_of_user_stated_project_returns_user_evidence_not_assistant_
     assert "CyberLab Agent" in result["text"]
     assert "الذاكرة المحلية والاسترجاع الدقيق" in result["text"]
     assert result["source"] == "dialogue_memory"
+
+
+
+def test_previous_art_topic_search_shows_saved_evidence_without_restoring_session(monkeypatch):
+    from lab_v4_dev.memory import dialogue_knowledge, session_state
+
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    manager = ConversationManager(SimpleNamespace(context=context), memory)
+    live_session_id = memory.state.session_id
+    saved_session_id = "saved-art-topic-session"
+    index_record = {
+        "session_id": saved_session_id,
+        "session_type": "dialogue",
+        "title": "حوار فني محفوظ",
+        "topic": "النقش البارز والجبس",
+    }
+    saved_record = {
+        **index_record,
+        "dialogue_state": {
+            "session_id": saved_session_id,
+            "last_topic": "النقش البارز والجبس",
+        },
+    }
+    evidence = {
+        "session_id": saved_session_id,
+        "exchange_id": "art-evidence-3",
+        "exchange_index": 3,
+        "user": "ناقشنا لوحة فنية بالنقش البارز والجبس.",
+        "assistant": "تحدثنا عن تشكيل الجبس وتلوين النقش.",
+        "target": "النقش البارز والجبس",
+    }
+    search_calls = []
+
+    def fake_search(query, **kwargs):
+        search_calls.append((query, kwargs))
+        return [index_record]
+
+    def fake_retrieve(record, query, **kwargs):
+        if kwargs.get("scope") == "live":
+            return []
+        assert kwargs.get("session_id") == saved_session_id
+        return [evidence]
+
+    monkeypatch.setattr(session_state, "search_sessions", fake_search)
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [index_record])
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda session_id: saved_record if session_id == saved_session_id else {},
+    )
+    monkeypatch.setattr(
+        dialogue_knowledge,
+        "retrieve_dialogue_evidence",
+        fake_retrieve,
+    )
+
+    result = manager._conversation_history_answer(
+        "هل تتذكر شيئاً ناقشناه سابقاً عن مشروع فني؟",
+        {
+            "conversation_act": "CONVERSATION_HISTORY_QUERY",
+            "response_attributes": {"dialogue_response_mode": "summary"},
+        },
+    )
+
+    assert result["source"] == "saved_dialogue_search"
+    assert result["status"] == "needs_clarification"
+    assert result["candidate_sessions"][0]["session_number"] == 1
+    assert "النقش البارز والجبس" in result["text"]
+    assert search_calls[0][1]["exclude_session_id"] == live_session_id
+    assert memory.state.session_id == live_session_id
