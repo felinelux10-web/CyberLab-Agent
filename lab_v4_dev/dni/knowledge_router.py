@@ -8,9 +8,14 @@ def search_cyber_kb(topic: str):
     from lab_v4_dev.awareness.knowledge_base import search
     return search(topic)
 
-def store_cyber_kb(topic: str, answer: str):
+def store_cyber_kb(topic: str, answer: str, *, confirmed: bool = False):
     from lab_v4_dev.awareness.knowledge_base import store
-    return store(topic, answer, confirmed=True, confidence="EXPLICIT")
+    return store(
+        topic,
+        answer,
+        confirmed=confirmed,
+        confidence="EXPLICIT" if confirmed else "OBSERVED",
+    )
 
 # ─── Change Planning / Impact Analysis ───
 

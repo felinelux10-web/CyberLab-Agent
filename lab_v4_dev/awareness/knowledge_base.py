@@ -130,8 +130,8 @@ def is_quality(answer: str, topic: str = "") -> bool:
     return bool(_concept_key(topic))
 
 def store(topic: str, answer: str, source: str = GROQ, *, confirmed: bool = False, scope: str = "technical", confidence: str = "OBSERVED", importance: float = 0.5):
-    """Admit a technical record only after quality or explicit confirmation."""
-    if not confirmed and not is_quality(answer, topic):
+    """Admit a technical record only after explicit user confirmation."""
+    if not confirmed:
         return False
     key = _concept_key(topic)
     if not key:
@@ -144,7 +144,14 @@ def store(topic: str, answer: str, source: str = GROQ, *, confirmed: bool = Fals
         record = records[existing_key]
         record.setdefault("aliases", []).append(str(topic))
         record["aliases"] = list(dict.fromkeys(record["aliases"]))[-20:]
-        record.update({"answer": answer, "updated_at": now, "status": "ACTIVE", "source": source, "confidence": confidence})
+        record.update({
+            "answer": answer,
+            "updated_at": now,
+            "status": "ACTIVE",
+            "source": source,
+            "confidence": confidence,
+            "quality": "explicitly_confirmed",
+        })
         record["importance"] = max(float(record.get("importance", 0.0)), float(importance))
     else:
         from lab_v4_dev.memory.intelligence import memory_metadata
@@ -154,7 +161,7 @@ def store(topic: str, answer: str, source: str = GROQ, *, confirmed: bool = Fals
             **metadata,
             "memory_id": f"kb:{secrets.token_hex(8)}", "concept_id": f"TECH.{key.replace(' ', '.')}", "canonical_key": key,
             "aliases": [str(topic)], "answer": answer, "source": source, "scope": scope,
-            "confidence": confidence, "quality": "validated" if is_quality(answer, topic) else "explicitly_confirmed",
+            "confidence": confidence, "quality": "explicitly_confirmed",
             "importance": float(importance), "created_at": now, "updated_at": now,
             "last_accessed_at": None, "access_count": 0, "hits": 0, "status": "ACTIVE", "relationships": [],
         }

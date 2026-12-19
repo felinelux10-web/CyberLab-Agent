@@ -33,9 +33,9 @@ class KnowledgeMap:
         from lab_v4_dev.dni.knowledge_router import search_cyber_kb
         return search_cyber_kb(topic)
 
-    def store_cyber_kb(self, topic: str, answer: str):
+    def store_cyber_kb(self, topic: str, answer: str, *, confirmed: bool = False):
         from lab_v4_dev.dni.knowledge_router import store_cyber_kb
-        return store_cyber_kb(topic, answer)
+        return store_cyber_kb(topic, answer, confirmed=confirmed)
 
     def create_change_plan(self, target_file: str):
         from lab_v4_dev.dni.knowledge_router import create_change_plan
