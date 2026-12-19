@@ -1779,6 +1779,7 @@ def parse(user_input, *, context_entity: dict | None = None):
     if (
         _is_general_cultural_request(user_input)
         and legacy.get("intent") in {
+            Intent.PERSONAL_CHAT,
             Intent.CYBER_EXPLAIN,
             Intent.ARCHITECTURE,
             Intent.SEARCH,
@@ -1788,6 +1789,7 @@ def parse(user_input, *, context_entity: dict | None = None):
         legacy["intent"] = Intent.PERSONAL_CHAT
         legacy["target"] = ""
         legacy["entity_type"] = "CONVERSATION"
+        legacy["conversation_domain"] = "general"
         legacy["semantic_pattern"] = "GENERAL_CULTURAL_DIALOGUE"
     signal = classify_conversation_semantics(
         user_input,
