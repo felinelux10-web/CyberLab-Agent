@@ -333,3 +333,34 @@ def test_process_recalls_user_stated_project_from_live_dialogue_evidence(monkeyp
     assert "الذاكرة المحلية والاسترجاع الدقيق" in result["text"]
     assert gateway_calls == []
     assert orchestrator_calls == []
+
+
+
+def test_knowledge_base_requires_explicit_consent_and_does_not_call_it_validation(monkeypatch, tmp_path):
+    from lab_v4_dev.awareness import knowledge_base
+
+    monkeypatch.setattr(
+        knowledge_base,
+        "_kb_path",
+        lambda: str(tmp_path / "knowledge.json"),
+    )
+    answer = (
+        "SQL injection is a vulnerability in which untrusted input changes the "
+        "structure of a database query. Parameterized queries keep SQL code and "
+        "user-supplied values separate. Input validation is an additional control, "
+        "not a replacement for parameterization."
+    )
+
+    assert knowledge_base.store("SQL Injection", answer, confirmed=False) is False
+    assert knowledge_base._load().get("records", {}) == {}
+
+    assert knowledge_base.store(
+        "SQL Injection",
+        answer,
+        confirmed=True,
+        confidence="EXPLICIT",
+    ) is True
+    saved = next(iter(knowledge_base._load()["records"].values()))
+    assert saved["confidence"] == "EXPLICIT"
+    assert saved["quality"] == "explicitly_confirmed"
+    assert saved["quality"] != "validated"
