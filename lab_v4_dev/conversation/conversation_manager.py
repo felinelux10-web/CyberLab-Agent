@@ -3914,7 +3914,35 @@ class ConversationManager:
             "تحسين استرجاع الحوار",
         )):
             parsed = dict(parsed or {})
+            # This is a discussion about engineering the dialogue feature,
+            # not a question about the assistant's own execution flow and not
+            # a request to retrieve the dialogue archive. Make that ownership
+            # explicit so an earlier broad NLU label cannot send it to the
+            # local agent-self fact responder.
+            parsed["intent"] = Intent.PERSONAL_CHAT
+            parsed["target"] = ""
+            parsed["entity_type"] = "CONVERSATION"
             parsed["conversation_domain"] = "technical"
+            parsed["conversation_act"] = "CASUAL_DISCUSSION"
+            parsed["conversation_confidence"] = max(
+                float(parsed.get("conversation_confidence", 0.0) or 0.0),
+                0.90,
+            )
+            parsed["semantic_pattern"] = "DIALOGUE_FEATURE_DISCUSSION"
+            parsed["source"] = "dialogue_feature_discussion"
+            conversation_act = "CASUAL_DISCUSSION"
+            raw_act = "CASUAL_DISCUSSION"
+            raw_signal = dict(raw_signal or {})
+            raw_signal.update({
+                "conversation_domain": "technical",
+                "conversation_act": "CASUAL_DISCUSSION",
+                "confidence": parsed["conversation_confidence"],
+                "response_attributes": {
+                    **dict(raw_signal.get("response_attributes") or {}),
+                    "dialogue_feature_discussion": True,
+                },
+                "conversational": True,
+            })
             attributes = dict(parsed.get("response_attributes") or {})
             attributes["dialogue_feature_discussion"] = True
             parsed["response_attributes"] = attributes
