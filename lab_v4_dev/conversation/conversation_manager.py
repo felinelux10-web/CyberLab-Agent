@@ -8394,7 +8394,13 @@ class ConversationManager:
                 if isinstance(gateway_error, dict)
                 else ""
             )
-            if error_code == "PRIVACY_EXTERNAL_BLOCKED":
+            if error_code.upper().startswith(("HTTP_401", "401", "UNAUTHORIZED", "AUTHENTICATION")):
+                fallback = (
+                    "رفض مزود الذكاء الاصطناعي بيانات المصادقة (HTTP 401). "
+                    "تحقق من صلاحية مفتاح API واسم المزود وعنوان الخدمة في الإعدادات المحلية. "
+                    "لا تشارك المفتاح في المحادثة؛ ولم أقدّم رسالة الخطأ على أنها إجابة."
+                )
+            elif error_code == "PRIVACY_EXTERNAL_BLOCKED":
                 fallback = (
                     "حُجب إرسال هذا الطلب إلى مزود خارجي وفق فحص الخصوصية. "
                     "لم يُنفَّذ أي إجراء، ولم يُسجَّل رد مختلق."
@@ -8444,6 +8450,12 @@ class ConversationManager:
                 ),
                 "gateway_error": gateway_error,
                 "error": error_code or str(e) or type(e).__name__,
+                "error_kind": (
+                    "provider_auth_error"
+                    if error_code.upper().startswith(("HTTP_401", "401", "UNAUTHORIZED", "AUTHENTICATION"))
+                    else "provider_error"
+                ),
+                "provider_failure_code": error_code,
                 "executed": False,
             }
 
