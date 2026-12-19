@@ -109,6 +109,7 @@ def test_previous_art_topic_search_shows_multiple_saved_candidates_without_resto
     evidence_by_session = {
         "saved-art-topic-session-1": {
             "session_id": "saved-art-topic-session-1",
+            "source_session_id": "saved-art-topic-session-1",
             "exchange_id": "art-evidence-3",
             "exchange_index": 3,
             "user": "ناقشنا لوحة فنية بالنقش البارز والجبس في الجلسة الأولى.",
@@ -117,6 +118,7 @@ def test_previous_art_topic_search_shows_multiple_saved_candidates_without_resto
         },
         "saved-art-topic-session-2": {
             "session_id": "saved-art-topic-session-2",
+            "source_session_id": "saved-art-topic-session-2",
             "exchange_id": "art-evidence-8",
             "exchange_index": 8,
             "user": "ذكرت أنك تنفذ لوحة فنية بالجبس وتضيف إليها الألوان.",
