@@ -124,19 +124,16 @@ def test_previous_art_topic_search_shows_multiple_saved_candidates_without_resto
             "target": "لوحة فنية بالجبس والألوان",
         },
     }
-    search_calls = []
-
-    def fake_search(query, **kwargs):
-        search_calls.append((query, kwargs))
-        return saved_sessions
+    retrieval_calls = []
 
     def fake_retrieve(record, query, **kwargs):
+        retrieval_calls.append(kwargs)
         if kwargs.get("scope") == "live":
             return []
-        session_id = kwargs.get("session_id")
-        return [evidence_by_session[session_id]]
+        if kwargs.get("scope") == "all_saved":
+            return list(evidence_by_session.values())
+        raise AssertionError(f"unexpected evidence scope: {kwargs.get('scope')}")
 
-    monkeypatch.setattr(session_state, "search_sessions", fake_search)
     monkeypatch.setattr(session_state, "get_session_index", lambda: saved_sessions)
     monkeypatch.setattr(
         session_state,
@@ -165,5 +162,46 @@ def test_previous_art_topic_search_shows_multiple_saved_candidates_without_resto
     assert "النقش البارز والجبس في الجلسة الأولى" in result["text"]
     assert "لوحة فنية بالجبس وتضيف إليها الألوان" in result["text"]
     assert "اختر رقم الجلسة" in result["text"]
-    assert search_calls[0][1]["exclude_session_id"] == live_session_id
+    assert retrieval_calls[0]["scope"] == "live"
+    assert retrieval_calls[1]["scope"] == "all_saved"
+    assert retrieval_calls[1]["exclude_session_id"] == live_session_id
     assert memory.state.session_id == live_session_id
+
+
+
+def test_all_saved_evidence_scope_excludes_live_identity_before_loading(monkeypatch):
+    from lab_v4_dev.memory import session_state
+    from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+
+    records = [
+        {"session_id": "live-session", "session_type": "dialogue"},
+        {"session_id": "saved-session", "session_type": "dialogue"},
+    ]
+    loaded = []
+    monkeypatch.setattr(session_state, "get_session_index", lambda: records)
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda session_id: (
+            loaded.append(session_id)
+            or {
+                "session_id": session_id,
+                "session_type": "dialogue",
+                "dialogue_state": {"session_id": session_id, "transcript_archive": []},
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        EvidenceRetriever,
+        "_rank_record",
+        classmethod(lambda cls, record, query, limit, **kwargs: []),
+    )
+
+    result = EvidenceRetriever.retrieve(
+        "مشروع فني",
+        scope="all_saved",
+        exclude_session_id="live-session",
+    )
+
+    assert result == []
+    assert loaded == ["saved-session"]
