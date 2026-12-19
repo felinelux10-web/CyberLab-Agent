@@ -440,24 +440,35 @@ def test_general_science_prompt_guards_against_outdated_memory_simplifications()
 def test_http_401_is_reported_as_authentication_failure_without_guessing(monkeypatch):
     context = ContextStore()
     memory = DialogueMemory(context)
+    gateway_calls = []
+
+    def unexpected_orchestrator_call(*args, **kwargs):
+        raise AssertionError("A general knowledge question must not enter tool execution.")
+
     orchestrator = SimpleNamespace(
         context=context,
         agent=SimpleNamespace(memory=SimpleNamespace(search_relevant_facts=lambda *a, **k: [])),
         services=SimpleNamespace(dialogue_memory=memory),
-        handle=lambda *args, **kwargs: {"status": "success", "text": "رد غير متوقع"},
+        handle=unexpected_orchestrator_call,
     )
-    monkeypatch.setattr(
-        "lab_v4_dev.conversation.conversation_manager.gateway_ask",
-        lambda *args, **kwargs: {
+
+    def fake_gateway(*args, **kwargs):
+        gateway_calls.append((args, kwargs))
+        return {
             "status": "error",
             "error": {"code": "HTTP_401", "message": "Unauthorized"},
             "provider_used": "configured_provider",
-        },
+        }
+
+    monkeypatch.setattr(
+        "lab_v4_dev.conversation.conversation_manager.gateway_ask",
+        fake_gateway,
     )
     manager = ConversationManager(orchestrator, memory)
 
-    result = manager.process("قارن بين Python وJavaScript")
+    result = manager.process("اشرح الذاكرة البشرية")
 
+    assert gateway_calls
     assert result["status"] == "error"
     assert result["error_kind"] == "provider_auth_error"
     assert result["provider_failure_code"] == "HTTP_401"
