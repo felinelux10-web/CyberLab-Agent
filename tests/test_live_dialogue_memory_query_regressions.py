@@ -458,7 +458,8 @@ def test_http_401_is_reported_as_authentication_failure_without_guessing(monkeyp
 
     result = manager.process("قارن بين Python وJavaScript")
 
-    assert result["status"] == "provider_auth_error"
+    assert result["status"] == "error"
+    assert result["error_kind"] == "provider_auth_error"
     assert result["provider_failure_code"] == "HTTP_401"
     assert "المصادقة" in result["text"]
     assert "مفتاح API" in result["text"]
