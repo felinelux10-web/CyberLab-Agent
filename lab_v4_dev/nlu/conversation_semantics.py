@@ -617,20 +617,24 @@ def classify_conversation_semantics(
     # A project noun does not turn a retrospective user-dialogue question into
     # a project-state request. Require both a recollection verb and a temporal
     # reference so current project-status questions keep their existing owner.
+    specific_user_fact = _has_any(
+        bases, {"اسم", "هدف", "كتاب", "صفحه", "رقم", "قيمه"}
+    )
+    explicit_retro_reference = _has_any(
+        bases, {"سابق", "سابقا", "قبل", "قليل", "رساله", "رسالت"}
+    ) or (
+        _has_any(bases, {"لك", "لي"})
+        and specific_user_fact
+    )
     project_dialogue_recall = (
         _has_any(bases, {"مشروع"})
         and _has_any(bases, {
             "تتذكر", "تذكر", "ناقشنا", "ناقشناه", "تحدثنا", "تكلمنا",
             "ذكرته", "ذكرت", "صرحت", "قلت", "اخبرتك",
         })
-        and _has_any(bases, {
-            "سابق", "سابقا", "قبل", "قليل", "رساله", "رسالت",
-        })
+        and explicit_retro_reference
     )
     if project_dialogue_recall and intent_value in _NON_EXECUTABLE_INTENTS:
-        specific_user_fact = _has_any(
-            bases, {"اسم", "هدف", "كتاب", "صفحه", "رقم", "قيمه"}
-        )
         return {
             "conversation_domain": "general",
             "conversation_act": "CONVERSATION_HISTORY_QUERY",
