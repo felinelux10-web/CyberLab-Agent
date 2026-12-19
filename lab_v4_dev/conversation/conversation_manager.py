@@ -861,6 +861,19 @@ class ConversationManager:
             return None
         return subject or None
 
+    @staticmethod
+    def _is_provider_auth_error(error_code: str) -> bool:
+        code = str(error_code or "").strip().upper()
+        return code.startswith(("HTTP_401", "401", "UNAUTHORIZED", "AUTHENTICATION"))
+
+    @staticmethod
+    def _provider_auth_error_message() -> str:
+        return (
+            "رفض مزود الذكاء الاصطناعي بيانات المصادقة (HTTP 401). "
+            "تحقق من صلاحية مفتاح API واسم المزود وعنوان الخدمة في الإعدادات المحلية. "
+            "لا تشارك المفتاح في المحادثة؛ ولم أقدّم رسالة الخطأ على أنها إجابة."
+        )
+
     def _pending_confirmation_intent(self, text: str):
         """Resolve bare confirmations only against an explicit pending operation."""
         if not self._is_bare_confirmation(text):
@@ -8394,12 +8407,8 @@ class ConversationManager:
                 if isinstance(gateway_error, dict)
                 else ""
             )
-            if error_code.upper().startswith(("HTTP_401", "401", "UNAUTHORIZED", "AUTHENTICATION")):
-                fallback = (
-                    "رفض مزود الذكاء الاصطناعي بيانات المصادقة (HTTP 401). "
-                    "تحقق من صلاحية مفتاح API واسم المزود وعنوان الخدمة في الإعدادات المحلية. "
-                    "لا تشارك المفتاح في المحادثة؛ ولم أقدّم رسالة الخطأ على أنها إجابة."
-                )
+            if self._is_provider_auth_error(error_code):
+                fallback = self._provider_auth_error_message()
             elif error_code == "PRIVACY_EXTERNAL_BLOCKED":
                 fallback = (
                     "حُجب إرسال هذا الطلب إلى مزود خارجي وفق فحص الخصوصية. "
@@ -8452,7 +8461,7 @@ class ConversationManager:
                 "error": error_code or str(e) or type(e).__name__,
                 "error_kind": (
                     "provider_auth_error"
-                    if error_code.upper().startswith(("HTTP_401", "401", "UNAUTHORIZED", "AUTHENTICATION"))
+                    if self._is_provider_auth_error(error_code)
                     else "provider_error"
                 ),
                 "provider_failure_code": error_code,
