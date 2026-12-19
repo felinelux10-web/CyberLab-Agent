@@ -82,6 +82,7 @@ class EvidenceRetriever:
         archive: Any = None,
         record: dict | None = None,
         limit: int = 8,
+        exclude_session_id: str | None = None,
     ) -> list[dict]:
         selected_scope = str(scope or "").strip().casefold()
         if selected_scope not in cls.VALID_SCOPES:
@@ -112,6 +113,7 @@ class EvidenceRetriever:
             )
 
         from lab_v4_dev.memory.session_state import get_session_index, get_session_by_id
+        excluded_id = str(exclude_session_id or "").strip()
         ranked = []
         for entry in get_session_index():
             if (
@@ -120,7 +122,7 @@ class EvidenceRetriever:
             ):
                 continue
             source_id = str(entry.get("session_id") or "").strip()
-            if not source_id:
+            if not source_id or (excluded_id and source_id == excluded_id):
                 continue
             record = get_session_by_id(source_id)
             if (

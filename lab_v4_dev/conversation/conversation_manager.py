@@ -5779,11 +5779,7 @@ class ConversationManager:
             return None
 
         try:
-            from lab_v4_dev.memory.session_state import (
-                get_session_by_id,
-                get_session_index,
-                search_sessions,
-            )
+            from lab_v4_dev.memory.session_state import get_session_by_id, get_session_index
             from lab_v4_dev.memory.dialogue_knowledge import retrieve_dialogue_evidence
 
             index = get_session_index()
@@ -5792,36 +5788,30 @@ class ConversationManager:
                 for position, item in enumerate(index, 1)
                 if isinstance(item, dict) and str(item.get("session_id") or "").strip()
             }
-            matches = search_sessions(
+            evidence = retrieve_dialogue_evidence(
+                {},
                 text,
-                limit=5,
+                limit=24,
+                scope="all_saved",
                 exclude_session_id=str(exclude_session_id or "").strip() or None,
             )
-            candidates = []
-            for match in matches:
-                if not isinstance(match, dict):
+            grouped_evidence = {}
+            for item in evidence:
+                if not isinstance(item, dict):
                     continue
-                if str(match.get("session_type") or "").casefold() != "dialogue":
+                source_id = str(item.get("source_session_id") or "").strip()
+                if not source_id or source_id == str(exclude_session_id or "").strip():
                     continue
-                session_id = str(match.get("session_id") or "").strip()
-                if not session_id or session_id == str(exclude_session_id or "").strip():
-                    continue
+                grouped_evidence.setdefault(source_id, []).append(item)
 
+            candidates = []
+            for session_id, session_evidence in grouped_evidence.items():
                 record = get_session_by_id(session_id)
                 if (
                     not isinstance(record, dict)
                     or str(record.get("session_id") or "").strip() != session_id
+                    or str(record.get("session_type") or "").casefold() != "dialogue"
                 ):
-                    continue
-
-                evidence = retrieve_dialogue_evidence(
-                    record,
-                    text,
-                    limit=3,
-                    scope="saved",
-                    session_id=session_id,
-                )
-                if not evidence:
                     continue
 
                 dialogue_state = record.get("dialogue_state")
@@ -5833,13 +5823,13 @@ class ConversationManager:
                     or record.get("active_goal")
                     or ""
                 ).strip()
-                title = str(record.get("title") or match.get("title") or topic or "حوار محفوظ").strip()
+                title = str(record.get("title") or topic or "حوار محفوظ").strip()
                 candidates.append({
                     "session_id": session_id,
                     "session_number": session_numbers.get(session_id),
                     "title": title,
                     "topic": topic,
-                    "evidence": evidence[:3],
+                    "evidence": session_evidence[:3],
                 })
                 if len(candidates) >= 3:
                     break

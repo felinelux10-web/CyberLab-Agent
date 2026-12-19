@@ -1472,6 +1472,7 @@ def retrieve_dialogue_evidence(
     session_id: str | None = None,
     live_state: Any = None,
     archive: Any = None,
+    exclude_session_id: str | None = None,
 ) -> list[dict]:
     """Compatibility entry point; explicit scopes delegate to EvidenceRetriever."""
     if scope is None:
@@ -1485,6 +1486,7 @@ def retrieve_dialogue_evidence(
         archive=archive,
         record=data if scope == "saved" else None,
         limit=limit,
+        exclude_session_id=exclude_session_id,
     )
 
 
