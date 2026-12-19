@@ -2,7 +2,11 @@
 
 import pytest
 
-from lab_v4_dev.intent.intent_parser import _is_general_cultural_request
+from lab_v4_dev.intent.intent_parser import (
+    _is_general_cultural_request,
+    parse,
+)
+from lab_v4_dev.intent.intents import Intent
 from lab_v4_dev.nlu.conversation_semantics import classify_conversation_semantics
 
 
@@ -19,8 +23,14 @@ def test_project_reference_does_not_suppress_dialogue_history_recall(question):
 
     assert signal["conversation_act"] == "CONVERSATION_HISTORY_QUERY"
     assert signal["conversation_domain"] == "general"
+    if any(marker in question for marker in ("اسم المشروع", "الهدف الذي")):
+        assert signal["response_attributes"]["dialogue_response_mode"] == "answer"
 
 
 def test_ancient_civilizations_are_recognized_as_general_cultural_topics():
     assert _is_general_cultural_request("بلاد الرافدين ومصر القديمة")
     assert _is_general_cultural_request("تاريخ حضارات بلاد الرافدين ومصر القديمة")
+
+    parsed = parse("ما هي حضارات بلاد الرافدين ومصر القديمة؟")
+    assert parsed.intent == Intent.PERSONAL_CHAT
+    assert parsed.conversation_domain == "general"

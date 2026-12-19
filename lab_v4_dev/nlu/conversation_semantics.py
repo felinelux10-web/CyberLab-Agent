@@ -614,6 +614,35 @@ def classify_conversation_semantics(
             "conversational": True,
         }
 
+    # A project noun does not turn a retrospective user-dialogue question into
+    # a project-state request. Require both a recollection verb and a temporal
+    # reference so current project-status questions keep their existing owner.
+    project_dialogue_recall = (
+        _has_any(bases, {"مشروع"})
+        and _has_any(bases, {
+            "تتذكر", "تذكر", "ناقشنا", "ناقشناه", "تحدثنا", "تكلمنا",
+            "ذكرته", "ذكرت", "صرحت", "قلت", "اخبرتك",
+        })
+        and _has_any(bases, {
+            "سابق", "سابقا", "قبل", "قليل", "رساله", "رسالت",
+        })
+    )
+    if project_dialogue_recall and intent_value in _NON_EXECUTABLE_INTENTS:
+        specific_user_fact = _has_any(
+            bases, {"اسم", "هدف", "كتاب", "صفحه", "رقم", "قيمه"}
+        )
+        return {
+            "conversation_domain": "general",
+            "conversation_act": "CONVERSATION_HISTORY_QUERY",
+            "confidence": 0.97,
+            "response_attributes": {
+                "dialogue_response_mode": (
+                    "answer" if specific_user_fact else "summary"
+                )
+            },
+            "conversational": True,
+        }
+
     # Explicit retrospective questions about prior responses must win before
     # topic-reference and agent-flow fallbacks. "قبل قليل" can otherwise
     # make the same request miss the later generic history-query rule.
