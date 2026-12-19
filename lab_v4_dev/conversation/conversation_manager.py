@@ -6513,6 +6513,47 @@ class ConversationManager:
                     "status": "needs_clarification",
                     "text": "لا أجد في سجل الحوار المحفوظ تفاصيل موثوقة عن هذا الموضوع؛ لن أخمّن.",
                 }
+
+            # When the user asks what they themselves stated, the source of
+            # truth is the original user message, not the assistant's reply.
+            # Returning the assistant response here can silently replace a
+            # user-declared fact with a paraphrase or an unrelated suggestion.
+            user_statement_query = any(marker in query for marker in (
+                "صرحت", "ذكرت", "ذكرته", "قلت", "رسالتي", "رسائلي",
+                "استخدمت", "استعملت", "المستخدم",
+            ))
+            if user_statement_query:
+                user_statements = [
+                    {
+                        "exchange_id": str(item.get("exchange_id") or ""),
+                        "exchange_index": int(item.get("exchange_index") or 0),
+                        "text": str(item.get("user") or "").strip(),
+                    }
+                    for item in selected
+                    if str(item.get("user") or "").strip()
+                ]
+                if not user_statements:
+                    return {
+                        **base,
+                        "status": "needs_clarification",
+                        "text": "وجدت سياقًا قريبًا، لكن لا توجد رسالة مستخدم أصلية تثبت المعلومة المطلوبة.",
+                    }
+                statement_lines = [
+                    (
+                        f"- [التبادل {item['exchange_index']} | المصدر "
+                        f"{item['exchange_id'] or 'غير محدد'}] {item['text']}"
+                    )
+                    for item in user_statements
+                ]
+                return {
+                    **base,
+                    "text": (
+                        "بحسب ما ذكرته أنت في الحوار، هذه هي الرسائل الأصلية ذات الصلة:\n"
+                        + "\n".join(statement_lines)
+                    ),
+                    "user_statements": user_statements,
+                }
+
             recorded_answers = [
                 (
                     " ".join(str(item.get("target") or "").split()).strip(),
