@@ -708,6 +708,7 @@ class ConversationManager:
     def _is_bare_confirmation(text: str) -> bool:
         return str(text).strip().casefold() in {
             "نعم", "أجل", "اجل", "بلى", "لا", "كلا",
+            "تجاوز", "تخطي", "تخطى", "skip", "pass",
             "yes", "no",
         }
 
@@ -874,9 +875,12 @@ class ConversationManager:
             pending = {"kind": pending}
         if not isinstance(pending, dict):
             return None
+        normalized_confirmation = self._normalize_transition_text(text).strip()
         affirmative = str(text).strip().casefold() not in {"لا", "كلا", "no"}
         kind = pending.get("kind")
         if kind == "save_kb":
+            if normalized_confirmation in {"تجاوز", "تخطي", "تخطى", "skip", "pass"}:
+                return Intent.SKIP_KB
             return Intent.SAVE_KB if affirmative else Intent.SKIP_KB
         if kind == "resume":
             return Intent.RESUME if affirmative else Intent.CANCEL

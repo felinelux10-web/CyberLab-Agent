@@ -22,6 +22,22 @@ def handle_capabilities(orchestrator, intent, *, target=None, raw=None):
             "text":"\n".join(_lines)}
 
 
+def _clear_pending_save_state(context):
+    """Clear only the pending knowledge-save operation after an explicit choice."""
+    if context is None:
+        return
+    context.pending_save = None
+    last_result = getattr(context, "last_result", None)
+    if not isinstance(last_result, dict):
+        return
+    cleaned = dict(last_result)
+    cleaned.pop("pending_save", None)
+    pending = cleaned.get("pending_confirmation")
+    if isinstance(pending, dict) and pending.get("kind") == "save_kb":
+        cleaned.pop("pending_confirmation", None)
+    context.last_result = cleaned
+
+
 def handle_save_kb(orchestrator, intent, *, target=None, raw=None):
     from lab_v4_dev.awareness.knowledge_base import store
     from lab_v4_dev.awareness.knowledge_base import store
@@ -31,7 +47,7 @@ def handle_save_kb(orchestrator, intent, *, target=None, raw=None):
     answer = last.get("text", "")
     if topic and answer:
         store(topic, answer, confirmed=True, confidence="EXPLICIT")
-        orchestrator.context.pending_save = None
+        _clear_pending_save_state(orchestrator.context)
         return {"status":"success","intent":intent,
                 "text":"✅ تم الحفظ في الذاكرة المحلية"}
     return {"status":"success","intent":intent,
@@ -39,7 +55,7 @@ def handle_save_kb(orchestrator, intent, *, target=None, raw=None):
 
 
 def handle_skip_kb(orchestrator, intent, *, target=None, raw=None):
-    orchestrator.context.pending_save = None
+    _clear_pending_save_state(orchestrator.context)
     return {"status":"success","intent":intent,
             "text":"⏭️ تم التجاوز — لن يُحفظ هذا الشرح"}
 
