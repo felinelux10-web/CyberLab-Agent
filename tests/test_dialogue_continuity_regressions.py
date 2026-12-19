@@ -1043,6 +1043,10 @@ def test_dialogue_recall_feature_discussion_is_not_routed_as_history_recall(monk
 
         assert result.get("status") != "needs_clarification", phrase
         assert "لا أجد موضوعًا حواريًا واضحًا لاستعادته" not in result.get("text", ""), phrase
+        decision = result.get("route_decision")
+        assert decision is not None, phrase
+        assert decision.route == "P-TOOL", phrase
+        assert decision.provider_allowed is True, phrase
         assert orchestrator.calls or calls, phrase
 
 
