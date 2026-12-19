@@ -366,3 +366,59 @@ def test_knowledge_base_requires_explicit_consent_and_does_not_call_it_validatio
     assert saved["confidence"] == "EXPLICIT"
     assert saved["quality"] == "explicitly_confirmed"
     assert saved["quality"] != "validated"
+
+
+
+def test_all_saved_scope_returns_matching_session_evidence_and_excludes_live_session(monkeypatch):
+    from lab_v4_dev.memory import session_state
+    from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+
+    live_id = "active-live-dialogue"
+    saved_id = "saved-art-dialogue"
+    saved_record = {
+        "session_id": saved_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": saved_id,
+            "transcript_archive": [
+                {
+                    "session_id": saved_id,
+                    "exchange_id": "saved-art-evidence-1",
+                    "exchange_index": 1,
+                    "timestamp": "2026-02-01T10:00:00",
+                    "target": "مشروع فني بالجبس",
+                    "user": "ناقشنا مشروعاً فنياً باستخدام الجبس والنقش البارز.",
+                    "assistant": "تحدثنا عن تشكيل الجبس وتلوين النقش الفني.",
+                    "response_status": "success",
+                }
+            ],
+        },
+    }
+    loaded = []
+    monkeypatch.setattr(
+        session_state,
+        "get_session_index",
+        lambda: [
+            {"session_id": live_id, "session_type": "dialogue"},
+            {"session_id": saved_id, "session_type": "dialogue"},
+        ],
+    )
+
+    def load_session(session_id):
+        loaded.append(session_id)
+        return saved_record if session_id == saved_id else {}
+
+    monkeypatch.setattr(session_state, "get_session_by_id", load_session)
+
+    evidence = EvidenceRetriever.retrieve(
+        "هل تتذكر شيئاً ناقشناه سابقاً عن مشروع فني؟",
+        scope="all_saved",
+        limit=5,
+        exclude_session_id=live_id,
+    )
+
+    assert loaded == [saved_id]
+    assert evidence
+    assert evidence[0]["source_session_id"] == saved_id
+    assert evidence[0]["exchange_id"] == "saved-art-evidence-1"
+    assert evidence[0]["evidence_scope"] == "all_saved"
