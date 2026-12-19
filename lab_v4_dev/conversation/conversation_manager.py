@@ -5761,8 +5761,8 @@ class ConversationManager:
         """Find prior saved dialogue candidates and present evidence without restoring them."""
         normalized = self._normalize_transition_text(text)
         topic_qualified_reference = bool(re.search(
-            r"(?:عن|حول|بخصوص|فيه)\\s+(?!ال?موضوع(?:\\s|$)|الحوار(?:\\s|$)|النقاش(?:\\s|$)|شيئا?(?:\\s|$))"
-            r"(?:ال)?[\\w\\u0600-\\u06ff]{3,}",
+            r"(?:عن|حول|بخصوص|فيه)\s+(?!ال?موضوع(?:\s|$)|الحوار(?:\s|$)|النقاش(?:\s|$)|شيئا?(?:\s|$))"
+            r"(?:ال)?[\w\u0600-\u06ff]{3,}",
             normalized,
         ))
         prior_discussion = (
