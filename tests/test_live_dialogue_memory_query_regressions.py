@@ -434,3 +434,31 @@ def test_general_science_prompt_guards_against_outdated_memory_simplifications()
     assert "تقدير تاريخي" in system
     assert "الذاكرة قصيرة المدى والذاكرة العاملة" in system
     assert "REM وحدها" in system
+
+
+
+def test_http_401_is_reported_as_authentication_failure_without_guessing(monkeypatch):
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    orchestrator = SimpleNamespace(
+        context=context,
+        agent=SimpleNamespace(memory=SimpleNamespace(search_relevant_facts=lambda *a, **k: [])),
+        services=SimpleNamespace(dialogue_memory=memory),
+        handle=lambda *args, **kwargs: {"status": "success", "text": "رد غير متوقع"},
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.conversation.conversation_manager.gateway_ask",
+        lambda *args, **kwargs: {
+            "status": "error",
+            "error": {"code": "HTTP_401", "message": "Unauthorized"},
+            "provider_used": "configured_provider",
+        },
+    )
+    manager = ConversationManager(orchestrator, memory)
+
+    result = manager.process("قارن بين Python وJavaScript")
+
+    assert result["status"] == "provider_auth_error"
+    assert result["provider_failure_code"] == "HTTP_401"
+    assert "المصادقة" in result["text"]
+    assert "مفتاح API" in result["text"]
