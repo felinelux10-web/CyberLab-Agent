@@ -207,3 +207,47 @@ def test_all_saved_evidence_scope_excludes_live_identity_before_loading(monkeypa
 
     assert result == []
     assert loaded == ["saved-session"]
+
+
+
+def test_unknown_book_and_page_question_uses_user_memory_and_abstains(monkeypatch):
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    memory_searches = []
+    gateway_calls = []
+    orchestrator_calls = []
+
+    class EmptyUserMemory:
+        def search_relevant_facts(self, query, *, limit=12):
+            memory_searches.append((query, limit))
+            return []
+
+    orchestrator = SimpleNamespace(
+        context=context,
+        agent=SimpleNamespace(memory=EmptyUserMemory()),
+        services=SimpleNamespace(dialogue_memory=memory),
+        handle=lambda *args, **kwargs: (
+            orchestrator_calls.append((args, kwargs))
+            or {"status": "success", "text": "يجب ألا يصل الطلب إلى التنفيذ."}
+        ),
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.conversation.conversation_manager.gateway_ask",
+        lambda *args, **kwargs: (
+            gateway_calls.append((args, kwargs))
+            or {"status": "success", "text": "تخمين غير مسموح."}
+        ),
+    )
+    manager = ConversationManager(orchestrator, memory)
+
+    result = manager.process(
+        "ما اسم الكتاب الذي قرأته أمس؟ وما الصفحة التي توقفت عندها؟"
+    )
+
+    assert result["status"] == "success"
+    assert result["source"] == "persistent_user_memory"
+    assert result["evidence_scope"] == "user_memory"
+    assert "لا توجد في الذاكرة الدائمة" in result["text"]
+    assert memory_searches
+    assert gateway_calls == []
+    assert orchestrator_calls == []
