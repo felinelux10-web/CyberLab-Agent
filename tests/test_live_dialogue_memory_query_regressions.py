@@ -37,8 +37,8 @@ def test_ancient_civilizations_are_recognized_as_general_cultural_topics():
     assert _is_general_cultural_request("تاريخ حضارات بلاد الرافدين ومصر القديمة")
 
     parsed = parse("ما هي حضارات بلاد الرافدين ومصر القديمة؟")
-    assert parsed.intent == Intent.PERSONAL_CHAT
-    assert parsed.conversation_domain == "general"
+    assert parsed["intent"] == Intent.PERSONAL_CHAT
+    assert parsed["conversation_domain"] == "general"
 
 
 
