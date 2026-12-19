@@ -422,3 +422,15 @@ def test_all_saved_scope_returns_matching_session_evidence_and_excludes_live_ses
     assert evidence[0]["source_session_id"] == saved_id
     assert evidence[0]["exchange_id"] == "saved-art-evidence-1"
     assert evidence[0]["evidence_scope"] == "all_saved"
+
+
+
+def test_general_science_prompt_guards_against_outdated_memory_simplifications():
+    from lab_v4_dev.llm.prompt_builder import build_chat_prompt
+
+    system, _ = build_chat_prompt("اشرح الذاكرة البشرية")
+
+    assert "7±2" in system
+    assert "تقدير تاريخي" in system
+    assert "الذاكرة قصيرة المدى والذاكرة العاملة" in system
+    assert "REM وحدها" in system
