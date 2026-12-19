@@ -279,3 +279,57 @@ def test_skip_save_choice_clears_pending_state_and_does_not_capture_next_turn():
     assert "pending_save" not in context.last_result
     assert "pending_confirmation" not in context.last_result
     assert manager._pending_confirmation_intent("مرحبا") is None
+
+
+
+def test_process_recalls_user_stated_project_from_live_dialogue_evidence(monkeypatch):
+    context = ContextStore()
+    memory = DialogueMemory(context)
+    session_id = memory.state.session_id
+    memory.state.exchange_archive.append({
+        "session_id": session_id,
+        "exchange_id": "live-project-fact-1",
+        "exchange_index": 1,
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "target": "CyberLab Agent",
+        "user": (
+            "اسم المشروع الذي أعمل عليه هو CyberLab Agent، "
+            "وهدفي تطوير وكيل شخصي يعتمد على الذاكرة المحلية والاسترجاع الدقيق."
+        ),
+        "assistant": "فهمت أنك تعمل على مشروع برمجي شخصي.",
+        "response_status": "success",
+    })
+    gateway_calls = []
+    orchestrator_calls = []
+
+    class EmptyUserMemory:
+        def search_relevant_facts(self, query, *, limit=12):
+            return []
+
+    orchestrator = SimpleNamespace(
+        context=context,
+        agent=SimpleNamespace(memory=EmptyUserMemory()),
+        services=SimpleNamespace(dialogue_memory=memory),
+        handle=lambda *args, **kwargs: (
+            orchestrator_calls.append((args, kwargs))
+            or {"status": "success", "text": "رد تنفيذ غير متوقع"}
+        ),
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.conversation.conversation_manager.gateway_ask",
+        lambda *args, **kwargs: (
+            gateway_calls.append((args, kwargs))
+            or {"status": "success", "text": "إجابة غير مستندة إلى المصدر"}
+        ),
+    )
+    manager = ConversationManager(orchestrator, memory)
+
+    result = manager.process("ما اسم المشروع والهدف الذي ذكرته لك؟")
+
+    assert result["status"] == "success"
+    assert result["source"] == "dialogue_memory"
+    assert "CyberLab Agent" in result["text"]
+    assert "الذاكرة المحلية والاسترجاع الدقيق" in result["text"]
+    assert gateway_calls == []
+    assert orchestrator_calls == []
