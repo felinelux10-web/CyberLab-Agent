@@ -5752,6 +5752,163 @@ class ConversationManager:
             return "evidence"
         return "none"
 
+    def _search_saved_dialogue_history(
+        self,
+        text: str,
+        *,
+        exclude_session_id: str | None = None,
+    ) -> dict | None:
+        """Find prior saved dialogue candidates and present evidence without restoring them."""
+        normalized = self._normalize_transition_text(text)
+        prior_discussion = (
+            any(marker in normalized for marker in ("سابق", "سابقا", "سابقًا"))
+            and any(marker in normalized for marker in (
+                "ناقشنا", "ناقشناه", "تحدثنا", "تكلمنا", "نقاش", "حوار",
+            ))
+            and not any(marker in normalized for marker in (
+                "قبل قليل", "هذه الجلسة", "الحوار الحالي",
+            ))
+        )
+        if not prior_discussion:
+            return None
+
+        try:
+            from lab_v4_dev.memory.session_state import (
+                get_session_by_id,
+                get_session_index,
+                search_sessions,
+            )
+            from lab_v4_dev.memory.dialogue_knowledge import retrieve_dialogue_evidence
+
+            index = get_session_index()
+            session_numbers = {
+                str(item.get("session_id") or "").strip(): position
+                for position, item in enumerate(index, 1)
+                if isinstance(item, dict) and str(item.get("session_id") or "").strip()
+            }
+            matches = search_sessions(
+                text,
+                limit=5,
+                exclude_session_id=str(exclude_session_id or "").strip() or None,
+            )
+            candidates = []
+            for match in matches:
+                if not isinstance(match, dict):
+                    continue
+                if str(match.get("session_type") or "").casefold() != "dialogue":
+                    continue
+                session_id = str(match.get("session_id") or "").strip()
+                if not session_id or session_id == str(exclude_session_id or "").strip():
+                    continue
+
+                record = get_session_by_id(session_id)
+                if (
+                    not isinstance(record, dict)
+                    or str(record.get("session_id") or "").strip() != session_id
+                ):
+                    continue
+
+                evidence = retrieve_dialogue_evidence(
+                    record,
+                    text,
+                    limit=3,
+                    scope="saved",
+                    session_id=session_id,
+                )
+                if not evidence:
+                    continue
+
+                dialogue_state = record.get("dialogue_state")
+                if not isinstance(dialogue_state, dict):
+                    dialogue_state = {}
+                topic = str(
+                    dialogue_state.get("last_topic")
+                    or record.get("topic")
+                    or record.get("active_goal")
+                    or ""
+                ).strip()
+                title = str(record.get("title") or match.get("title") or topic or "حوار محفوظ").strip()
+                candidates.append({
+                    "session_id": session_id,
+                    "session_number": session_numbers.get(session_id),
+                    "title": title,
+                    "topic": topic,
+                    "evidence": evidence[:3],
+                })
+                if len(candidates) >= 3:
+                    break
+
+            if not candidates:
+                return {
+                    "status": "needs_clarification",
+                    "intent": Intent.MEMORY_DUMP,
+                    "source": "saved_dialogue_search",
+                    "executed": False,
+                    "candidate_sessions": [],
+                    "text": (
+                        "لم أجد في الجلسات الحوارية المحفوظة أدلة كافية تطابق الموضوع الذي ذكرته. "
+                        "لم أستعد أو أفعّل أي جلسة، ولن أخمّن محتواها."
+                    ),
+                }
+
+            lines = [
+                "وجدت سجلات حوار محفوظة قد تتعلق بالموضوع الذي تقصده.",
+                "هذا بحث عن الأدلة فقط؛ لم أستعد أو أفعّل أي جلسة.",
+            ]
+            for candidate in candidates:
+                number = candidate.get("session_number")
+                label = f"الجلسة رقم {number}" if number is not None else "جلسة محفوظة"
+                lines.append(f"\n- {label}: {candidate['title']}")
+                if candidate.get("topic"):
+                    lines.append(f"  الموضوع المسجل: {candidate['topic']}")
+                for item in candidate["evidence"][:2]:
+                    exchange_number = item.get("exchange_index")
+                    exchange_id = str(item.get("exchange_id") or "غير محدد")
+                    lines.append(
+                        f"  الدليل — التبادل {exchange_number if exchange_number is not None else 'غير محدد'} "
+                        f"(المصدر: {exchange_id}):"
+                    )
+                    user_text = " ".join(str(item.get("user") or "").split())
+                    assistant_text = " ".join(str(item.get("assistant") or "").split())
+                    if user_text:
+                        suffix = "…" if len(user_text) > 240 else ""
+                        lines.append(f"  ما قلته أنت: «{user_text[:240]}{suffix}»")
+                    if assistant_text:
+                        suffix = "…" if len(assistant_text) > 240 else ""
+                        lines.append(f"  رد الوكيل: «{assistant_text[:240]}{suffix}»")
+
+            if len(candidates) == 1 and candidates[0].get("session_number") is not None:
+                lines.append(
+                    f"\nهل تقصد الجلسة رقم {candidates[0]['session_number']}؟ "
+                    "أكّد اختيارك قبل أن أسترجع تفاصيلها."
+                )
+            else:
+                lines.append(
+                    "\nاختر رقم الجلسة التي تقصدها. لن أفعّل أي سجل قبل اختيارك الصريح."
+                )
+            return {
+                "status": "needs_clarification",
+                "intent": Intent.MEMORY_DUMP,
+                "source": "saved_dialogue_search",
+                "executed": False,
+                "candidate_sessions": candidates,
+                "text": "\n".join(lines),
+            }
+        except Exception as search_error:
+            from lab_v4_dev.core.logger import log
+            log.warning(f"Saved dialogue evidence search skipped: {search_error}")
+            return {
+                "status": "needs_clarification",
+                "intent": Intent.MEMORY_DUMP,
+                "source": "saved_dialogue_search",
+                "executed": False,
+                "candidate_sessions": [],
+                "text": (
+                    "تعذر إكمال البحث في الجلسات المحفوظة. لم أستعد أي جلسة "
+                    "ولم أقدّم إجابة غير مستندة إلى دليل."
+                ),
+            }
+
     def _conversation_history_answer(self, text: str, parsed: dict | None = None) -> dict | None:
         """Answer recent-dialogue questions from bounded dialogue memory only."""
         normalized = str(text or "").casefold()
@@ -5864,6 +6021,7 @@ class ConversationManager:
         ]
         # Use the same evidence retriever as saved-session follow-ups. The
         # scope is explicitly live and bound to the active dialogue identity.
+        retrieved_evidence = []
         try:
             from lab_v4_dev.memory.dialogue_knowledge import retrieve_dialogue_evidence
             agent = getattr(self.orchestrator, "agent", None)
@@ -5905,6 +6063,14 @@ class ConversationManager:
         except Exception as archive_error:
             from lab_v4_dev.core.logger import log
             log.warning(f"Unified dialogue evidence retrieval skipped: {archive_error}")
+
+        if not retrieved_evidence:
+            saved_search_result = self._search_saved_dialogue_history(
+                text,
+                exclude_session_id=current_session_id or None,
+            )
+            if saved_search_result is not None:
+                return saved_search_result
 
         response_attributes = dict((parsed or {}).get("response_attributes") or {})
         topic_list_request = any(marker in normalized_query for marker in (
