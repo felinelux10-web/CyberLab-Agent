@@ -3907,12 +3907,13 @@ class ConversationManager:
         # Dialogue-feature engineering discussion is technical context, not
         # a social opener or a request to retrieve the dialogue archive.
         normalized_feature_discussion = self._normalize_transition_text(user_input)
-        if any(marker in normalized_feature_discussion for marker in (
+        is_dialogue_feature_discussion = any(marker in normalized_feature_discussion for marker in (
             "نطور سياق الحوار", "تطوير سياق الحوار", "تصحيح مسار الحوار",
             "طبقات الذاكرة", "استرجاع الحوار بشكل صحيح",
             "استرجاع الحوار داخل الوكيل", "استمرارية الحوار",
             "تحسين استرجاع الحوار",
-        )):
+        ))
+        if is_dialogue_feature_discussion:
             parsed = dict(parsed or {})
             # This is a discussion about engineering the dialogue feature,
             # not a question about the assistant's own execution flow and not
@@ -4194,6 +4195,44 @@ class ConversationManager:
             active_branch = None
             resolved_input = user_input
 
+        # Reassert the feature-discussion owner after legacy context and
+        # independent-topic heuristics. Some of those branches replace the
+        # complete response_attributes mapping, which otherwise drops the
+        # marker and lets a stale L-LIVE recovery override win.
+        if is_dialogue_feature_discussion:
+            parsed = dict(parsed or {})
+            parsed.update({
+                "intent": Intent.PERSONAL_CHAT,
+                "target": "",
+                "entity_type": "CONVERSATION",
+                "conversation_domain": "technical",
+                "conversation_act": "CASUAL_DISCUSSION",
+                "conversation_confidence": max(
+                    float(parsed.get("conversation_confidence", 0.0) or 0.0),
+                    0.90,
+                ),
+                "semantic_pattern": "DIALOGUE_FEATURE_DISCUSSION",
+                "source": "dialogue_feature_discussion",
+            })
+            feature_attributes = dict(parsed.get("response_attributes") or {})
+            feature_attributes.pop("dialogue_recovery", None)
+            feature_attributes["dialogue_feature_discussion"] = True
+            parsed["response_attributes"] = feature_attributes
+            conversation_act = "CASUAL_DISCUSSION"
+            raw_act = "CASUAL_DISCUSSION"
+            recovery_is_dialogue = False
+            raw_signal = dict(raw_signal or {})
+            raw_signal.update({
+                "conversation_domain": "technical",
+                "conversation_act": "CASUAL_DISCUSSION",
+                "confidence": parsed["conversation_confidence"],
+                "response_attributes": {
+                    **dict(raw_signal.get("response_attributes") or {}),
+                    "dialogue_feature_discussion": True,
+                },
+                "conversational": True,
+            })
+
         recovery_domain = str((parsed or {}).get("conversation_domain") or "general").casefold()
         recovery_intent = str(
             getattr((parsed or {}).get("intent"), "value", (parsed or {}).get("intent")) or ""
@@ -4206,9 +4245,7 @@ class ConversationManager:
         )
         recovery_has_selected_target = bool(str((parsed or {}).get("target") or "").strip())
         route_override = (
-            "P-TOOL" if bool(
-                (parsed.get("response_attributes") or {}).get("dialogue_feature_discussion")
-            )
+            "P-TOOL" if is_dialogue_feature_discussion
             else "L-SOCIAL" if (
                 independent_project_topic
                 or bool((parsed.get("response_attributes") or {}).get("local_social_suggestion"))
