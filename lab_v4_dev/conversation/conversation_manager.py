@@ -3946,16 +3946,24 @@ class ConversationManager:
             attributes = dict(parsed.get("response_attributes") or {})
             attributes["dialogue_feature_discussion"] = True
             parsed["response_attributes"] = attributes
-        recovery_mode = str(
-            (parsed.get("response_attributes") or {}).get("dialogue_recovery", "")
-        ).casefold()
+        feature_discussion = bool(
+            (parsed.get("response_attributes") or {}).get("dialogue_feature_discussion")
+        )
+        recovery_mode = (
+            ""
+            if feature_discussion
+            else str(
+                (parsed.get("response_attributes") or {}).get("dialogue_recovery", "")
+            ).casefold()
+        )
         recovery_intent = parsed.get("intent")
         recovery_intent_is_dialogue = bool(
             recovery_intent in _NON_EXECUTABLE_INTENTS
             or recovery_intent == Intent.MEMORY_DUMP
         )
         recovery_is_dialogue = bool(
-            recovery_mode in {"interrupted_branch", "named_topic_return", "ordinal_topic_return"}
+            not feature_discussion
+            and recovery_mode in {"interrupted_branch", "named_topic_return", "ordinal_topic_return"}
             and (recovery_intent_is_dialogue or interrupted_recovery)
         )
         if recovery_intent_is_dialogue and recovery_mode in {"interrupted_branch", "named_topic_return"}:
@@ -4198,7 +4206,10 @@ class ConversationManager:
         )
         recovery_has_selected_target = bool(str((parsed or {}).get("target") or "").strip())
         route_override = (
-            "L-SOCIAL" if (
+            "P-TOOL" if bool(
+                (parsed.get("response_attributes") or {}).get("dialogue_feature_discussion")
+            )
+            else "L-SOCIAL" if (
                 independent_project_topic
                 or bool((parsed.get("response_attributes") or {}).get("local_social_suggestion"))
             )
