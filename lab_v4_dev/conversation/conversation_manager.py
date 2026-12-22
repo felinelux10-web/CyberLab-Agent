@@ -158,24 +158,6 @@ class ConversationManager:
                 session_id = str(selected_record.get("session_id") or "").strip()
             except Exception:
                 session_id = ""
-        if not session_id and selector_kind == "search":
-            query = str(selected_session.get("query") or selected_session.get("topic_filter") or "").strip()
-            if query:
-                try:
-                    from lab_v4_dev.memory.session_state import search_sessions
-                    live_state = getattr(self.dialogue_memory, "state", None) if self.dialogue_memory else None
-                    live_session_id = str(
-                        getattr(live_state, "session_id", "") or ""
-                    ).strip()
-                    matches = search_sessions(
-                        query,
-                        limit=2,
-                        exclude_session_id=live_session_id or None,
-                    )
-                    if len(matches) == 1:
-                        session_id = str(matches[0].get("session_id") or "").strip()
-                except Exception:
-                    session_id = ""
         if not session_id and selector_kind == "previous_dialogue":
             try:
                 from lab_v4_dev.memory.session_state import get_previous_saved_dialogue
@@ -403,7 +385,10 @@ class ConversationManager:
                 selector_kind in {"search", "workstream"}
                 or (
                     selector_kind in {"collection", "list"}
-                    and requested_output == "report"
+                    and (
+                        requested_output == "report"
+                        or bool(selected_session.get("exclude_live"))
+                    )
                 )
             )
         ):
@@ -4822,7 +4807,8 @@ class ConversationManager:
                 "intent": intent,
                 "source": "route_decision_required_at_dispatch",
                 "executed": False,
-                "text": "لا يمكن اختيار مسار بديل دون قرار التوجيه النهائي.",
+                "failure_reason": "final_route_unavailable",
+                "text": "تعذّر اختيار المعالج المناسب لهذا الطلب.",
             }
 
         route = route_decision.route
@@ -4830,7 +4816,8 @@ class ConversationManager:
             return {
                 "status": "denied", "intent": intent,
                 "source": "route_decision", "executed": False,
-                "text": "هذا الطلب غير مسموح ضمن قرار التوجيه الحالي.",
+                "failure_reason": "request_not_authorized",
+                "text": "لا يمكنني تنفيذ هذا الطلب بصيغته الحالية.",
                 "route_decision": route_decision,
             }
         if route == "CLARIFY":
@@ -4910,7 +4897,8 @@ class ConversationManager:
             "intent": intent,
             "source": "route_decision_unknown_owner",
             "executed": False,
-            "text": "قرار التوجيه لا يحدد مالكًا تنفيذيًا معتمدًا لهذا الطلب.",
+            "failure_reason": "request_owner_unavailable",
+            "text": "تعذّر اختيار المعالج المناسب لهذا الطلب.",
             "route_decision": route_decision,
         }
 

@@ -24,7 +24,8 @@ def handle_provider_intent(
             "intent": intent,
             "source": "provider_handler_capability_missing",
             "executed": False,
-            "text": "لا توجد صلاحية مزوّد مرتبطة بقرار التوجيه النهائي.",
+            "failure_reason": "provider_not_authorized",
+            "text": "لا أستطيع استخدام مزوّد خارجي لهذا الطلب حاليًا.",
         }
 
     question = str(raw or "").strip()

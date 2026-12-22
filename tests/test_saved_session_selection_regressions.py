@@ -1499,7 +1499,7 @@ def test_saved_session_search_excludes_live_identity_before_ranking(monkeypatch)
     assert loaded == ["saved-dialogue"]
 
 
-def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
+def test_saved_search_handler_excludes_live_identity_without_route_autoselection(monkeypatch):
     from lab_v4_dev.memory import session_state
     from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
     from lab_v4_dev.conversation.semantic_contract import ContextTransition
@@ -1519,13 +1519,16 @@ def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
 
     monkeypatch.setattr(session_state, "search_sessions", capture_search)
 
-    manager.finalize_route(
+    search_decision = manager.finalize_route(
         parsed={"intent": Intent.SESSION_RESTORE},
         selected_session={"kind": "search", "query": "موضوع محفوظ"},
         saved_session_request=True,
         selected_saved_session_id=None,
         transition=ContextTransition.NEW_INDEPENDENT,
     )
+    assert search_decision.session_ref is None
+    assert search_decision.evidence_scope == "saved_sessions"
+    assert not search_decision.context_lock.active
 
     orchestrator = SimpleNamespace(
         services=SimpleNamespace(dialogue_memory=memory),
@@ -1537,7 +1540,7 @@ def test_saved_search_callers_pass_the_active_dialogue_identity(monkeypatch):
         session_selector={"kind": "search", "query": "موضوع محفوظ"},
     )
 
-    assert calls == [live_session_id, live_session_id]
+    assert calls == [live_session_id]
 
 
 

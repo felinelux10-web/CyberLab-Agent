@@ -1050,6 +1050,24 @@ def test_dialogue_recall_feature_discussion_is_not_routed_as_history_recall(monk
         assert orchestrator.calls or calls, phrase
 
 
+def test_retrieval_problem_followups_keep_the_active_project_context(monkeypatch):
+    manager, memory, orchestrator, calls = _manager(monkeypatch)
+
+    first = manager.process("لدينا مشكلة في استرجاع المواضيع السابقة")
+    followups = [
+        manager.process("كيف يمكن إصلاحها؟"),
+        manager.process("كيف ننفذ ذلك داخل المشروع؟"),
+        manager.process("ما الخطوة التالية؟"),
+    ]
+
+    assert first["status"] == "success"
+    assert first["route_decision"].route != "L-SESSION"
+    assert "قرار التوجيه" not in first.get("text", "")
+    assert all(result["status"] != "needs_clarification" for result in followups)
+    assert all(result["route_decision"].route != "L-SESSION" for result in followups)
+    assert any("استرجاع المواضيع السابقة" in call[0] for call in calls)
+    assert orchestrator.calls or calls
+
 
 
 def test_contextual_yes_i_know_continues_dialogue_only_after_assistant_question(monkeypatch):

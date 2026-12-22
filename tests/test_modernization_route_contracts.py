@@ -75,7 +75,8 @@ def test_orchestrator_rejects_raw_operational_input_without_route_decision():
         "intent": Intent.STATUS,
         "source": "route_decision_required",
         "executed": False,
-        "text": "لا يمكن تنفيذ طلب تشغيلي دون قرار توجيه صادر عن ConversationManager.",
+        "failure_reason": "final_route_unavailable",
+        "text": "تعذّر اختيار المعالج المناسب لهذا الطلب.",
     }
 
 

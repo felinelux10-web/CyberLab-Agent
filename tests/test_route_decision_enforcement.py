@@ -34,6 +34,9 @@ def test_dispatch_rejects_provider_route_with_saved_session_evidence():
 
     assert result["status"] == "denied"
     assert result["source"] == "route_decision_cross_scope_guard"
+    assert result["failure_reason"] == "evidence_scope_mismatch"
+    assert "قرار التوجيه" not in result["text"]
+    assert "evidence_scope" not in result["text"]
     assert provider_calls == []
 
 

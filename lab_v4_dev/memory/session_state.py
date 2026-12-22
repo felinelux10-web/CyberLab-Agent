@@ -5,6 +5,7 @@ import json
 import os
 import re
 import uuid
+from difflib import SequenceMatcher
 from datetime import datetime
 
 def _session_file() -> str:
@@ -79,6 +80,13 @@ def _append_recent_archive(data: dict) -> None:
 
 def _session_updated_key(item: dict) -> str:
     return str(item.get("updated_at") or item.get("timestamp") or item.get("created_at") or "")
+
+
+def _safe_session_count(value: object) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def get_recent_sessions(limit: int | None = MAX_RECENT_SESSIONS) -> list:
@@ -600,9 +608,50 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         if str(part or "").strip()
     ]
 
+
+def _fuzzy_dialogue_match_score(query: str, content: list[str]) -> float:
+    """Score dialogue content when a few query tokens contain simple typos."""
+    from lab_v4_dev.memory.intelligence import memory_tokens
+
+    query_tokens = memory_tokens(query)
+    content_tokens = memory_tokens(" ".join(content))
+    if not query_tokens or not content_tokens:
+        return 0.0
+
+    content_by_length: dict[int, list[str]] = {}
+    for candidate in content_tokens:
+        content_by_length.setdefault(len(candidate), []).append(candidate)
+
+    similarities = []
+    for token in query_tokens:
+        if token in content_tokens:
+            similarities.append(1.0)
+            continue
+        nearby_tokens = (
+            content_by_length.get(length, [])
+            for length in (len(token) - 1, len(token), len(token) + 1)
+        )
+        best = max(
+            (
+                SequenceMatcher(None, token, candidate).ratio()
+                for candidates in nearby_tokens
+                for candidate in candidates
+            ),
+            default=0.0,
+        )
+        if best >= 0.75:
+            similarities.append(best)
+
+    coverage = len(similarities) / len(query_tokens)
+    if coverage < 0.5:
+        return 0.0
+    return round(0.12 + (0.45 * coverage * (sum(similarities) / len(similarities))), 6)
+
+
 def search_sessions(query: str = "", *, status: str | None = None,
                     project: str | None = None, limit: int = 10,
-                    exclude_session_id: str | None = None) -> list:
+                    exclude_session_id: str | None = None,
+                    session_type: str | None = None) -> list:
     """Search saved sessions, optionally excluding the active dialogue owner.
 
     Exclusion is identity-based and happens before candidate content is loaded
@@ -615,6 +664,12 @@ def search_sessions(query: str = "", *, status: str | None = None,
     for item in get_session_index():
         if excluded_id and str(item.get("session_id") or "").strip() == excluded_id:
             continue
+        if (
+            session_type
+            and str(item.get("session_type") or "").casefold()
+            != str(session_type).casefold()
+        ):
+            continue
         if status and str(item.get("status", "")).casefold() != str(status).casefold():
             continue
         if project and str(project).casefold() not in _session_text(item).casefold():
@@ -625,13 +680,37 @@ def search_sessions(query: str = "", *, status: str | None = None,
         candidates.append(candidate)
     if not needle:
         return sorted(candidates, key=_session_updated_key, reverse=True)[:max(1, int(limit))]
-    return rank_memory_records(
+    ranked = rank_memory_records(
         needle, candidates,
         fields=("title","project","topic","active_goal","summary","current_state","next_step",
                 "confirmed_achievements","completed_work","decisions","open_questions",
                 "_dialogue_content"),
-        minimum_score=0.12, limit=max(1, int(limit)),
+        minimum_score=0,
     )
+    by_id = {
+        str(candidate.get("session_id") or "").strip(): candidate
+        for candidate in candidates
+    }
+    for item in ranked:
+        candidate = by_id.get(str(item.get("session_id") or "").strip(), {})
+        if str(candidate.get("session_type") or "").casefold() == "dialogue":
+            base_score = float(item.get("match_score") or 0.0)
+            fuzzy_score = _fuzzy_dialogue_match_score(
+                needle, candidate.get("_dialogue_content") or [],
+            )
+            if fuzzy_score > base_score:
+                item["match_score"] = fuzzy_score
+    ranked = [
+        item for item in ranked
+        if not isinstance(item.get("match_score"), (int, float))
+        or item["match_score"] >= 0.12
+    ]
+    ranked.sort(key=lambda item: (
+        float(item.get("match_score") or 0.0),
+        _session_updated_key(item),
+        _safe_session_count(item.get("access_count", item.get("hits", 0))),
+    ), reverse=True)
+    return ranked[:max(1, int(limit))]
 
 
 def get_session_by_id(session_id: str) -> dict:
@@ -788,6 +867,26 @@ def session_selector(raw: str) -> dict:
     )
     if meta_session_source_question:
         return {"kind": "none"}
+
+    asks_about_saved_topics = (
+        any(marker in text for marker in ("هل تتذكر", "تتذكر"))
+        and bool(re.search(
+            r"(?:اي|أي)\s+(?:موضوع|مواضيع|موضوعات)\s+(?:سابق|سابقا|من قبل)",
+            text,
+        ))
+        and any(marker in text for marker in ("ناقشنا", "تحدثنا", "تكلمنا"))
+        and not any(marker in text for marker in (
+            "العمل", "المشروع", "ملف", "مهمة", "الكود",
+        ))
+    )
+    if asks_about_saved_topics:
+        return {
+            "kind": "list",
+            "session_type": "dialogue",
+            "report_mode": "summaries",
+            "limit": MAX_RECENT_SESSIONS,
+            "exclude_live": True,
+        }
 
     # Cross-session work continuity is a separate owner from dialogue restore.
     # It is selected only by an explicit "same work/project" continuation request.
@@ -1530,6 +1629,13 @@ def resolve_saved_session_choice(raw: str, candidates: list[dict]) -> str | None
         number = int(numeric.group(1))
         if 1 <= number <= len(candidates):
             return str(candidates[number - 1].get("session_id") or "") or None
+        for item in candidates:
+            try:
+                session_number = int(item.get("session_number"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if session_number == number:
+                return str(item.get("session_id") or "") or None
 
     ordinals = (
         (1, ("الاولى", "الاول", "الخيار الاول", "الاختيار الاول", "النتيجة الاولى", "المرشح الاول")),

@@ -223,20 +223,34 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         return {"status": "success", "intent": intent, "text": "\n".join(lines), "sessions": candidates}
     if selector.get("kind") == "list":
         requested_limit = selector.get("limit")
-        candidates = (
-            get_recent_sessions(limit=requested_limit)
-            if requested_limit is not None
-            else get_session_index()
-        )
         requested_session_type = str(selector.get("session_type") or "").casefold()
-        if requested_session_type == "work":
+        if selector.get("exclude_live"):
+            services = getattr(orchestrator, "services", None)
+            dialogue_memory = getattr(services, "dialogue_memory", None)
+            live_state = getattr(dialogue_memory, "state", None)
+            live_session_id = str(
+                getattr(live_state, "session_id", "") or ""
+            ).strip()
+            candidates = search_sessions(
+                "",
+                limit=requested_limit or 5,
+                exclude_session_id=live_session_id or None,
+                session_type=requested_session_type or "dialogue",
+            )
+        else:
+            candidates = (
+                get_recent_sessions(limit=requested_limit)
+                if requested_limit is not None
+                else get_session_index()
+            )
+        if requested_session_type == "work" and not selector.get("exclude_live"):
             # Work means every saved record except dialogue-only
             # checkpoints; legacy mixed checkpoints remain visible.
             candidates = [
                 item for item in candidates
                 if str(item.get("session_type") or "work").casefold() != "dialogue"
             ]
-        elif requested_session_type == "dialogue":
+        elif requested_session_type == "dialogue" and not selector.get("exclude_live"):
             candidates = [
                 item for item in candidates
                 if str(item.get("session_type") or "").casefold() == "dialogue"
@@ -406,66 +420,136 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             selector.get("query", raw),
             limit=5,
             exclude_session_id=live_session_id or None,
+            session_type="dialogue",
         )
         if not candidates:
             return {"status": "success", "intent": intent,
-                    "text": "لم أجد جلسة محفوظة تطابق الموضوع المطلوب."}
-        if report_mode == "compact":
-            lines = ["=== نتائج البحث في الجلسات ==="]
-            for item in candidates:
-                lines.append(
-                    f"المعرّف: {item.get('session_id', '?')} — "
-                    f"الموضوع: {item.get('topic') or item.get('active_goal') or 'غير محدد'} — "
-                    f"الحالة: {item.get('status', 'غير محددة')}"
-                )
-            return {"status": "success", "intent": intent,
-                    "text": "\n".join(lines), "sessions": candidates}
-        top_score = candidates[0].get("match_score", 0)
-        ambiguous = [
-            item for item in candidates
-            if item.get("match_score", 0) == top_score
+                    "text": (
+                        "بحثت في الجلسات الحوارية المحفوظة المتاحة، لكن لم أجد "
+                        "تطابقًا كافيًا. جرّب كلمات أخرى من الموضوع."
+                    )}
+        from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+
+        stable_numbers = {
+            str(entry.get("session_id") or ""): index + 1
+            for index, entry in enumerate(get_session_index())
+            if isinstance(entry, dict)
+        }
+        lines = [
+            "وجدت جلسات مرشحة في الأرشيف. لم أفعّل أي جلسة؛ "
+            "اختر رقم الخيار أو عنوان الجلسة للمتابعة:"
         ]
-        if len(ambiguous) > 1:
-            lines = [
-                "وجدت أكثر من جلسة متقاربة في المطابقة. "
-                "اختر رقم الخيار أو أرسل معرّف الجلسة:"
-            ]
-            pending_candidates = []
-            for option_number, item in enumerate(ambiguous, 1):
-                selected = get_session_by_id(item.get("session_id")) or item
-                brief = build_session_brief_summary(selected)
-                option = {
-                    "session_id": str(item.get("session_id") or ""),
-                    "title": str(brief.get("topic") or item.get("title") or "جلسة بلا عنوان"),
-                    "topic": str(brief.get("topic") or item.get("topic") or ""),
-                    "summary": str(brief.get("summary") or ""),
-                }
-                pending_candidates.append(option)
-                lines.append(
-                    f"- الخيار {option_number}: {option['title']} "
-                    f"[{option['session_id'] or '?'}]"
-                )
-                lines.append(f"  الملخص: {option['summary'] or 'لا توجد تفاصيل كافية في السجل.'}")
-            memory = orchestrator.services.dialogue_memory
-            state = getattr(memory, "state", None)
-            if state is not None:
-                state.pending_clarification = {
-                    "kind": "saved_session_choice",
-                    "query": str(selector.get("query") or raw),
-                    "candidates": pending_candidates,
-                    "report_mode": report_mode,
-                    "output_kind": selector.get("output_kind"),
-                    "topic_filter": selector.get("topic_filter"),
-                }
-            return {
-                "status": "needs_clarification",
-                "intent": intent,
-                "source": "saved_session_selector",
-                "executed": False,
-                "text": "\n".join(lines),
-                "sessions": ambiguous,
+        pending_candidates = []
+        public_candidates = []
+        for option_number, item in enumerate(candidates, 1):
+            session_id = str(item.get("session_id") or "").strip()
+            selected = get_session_by_id(session_id) if session_id else {}
+            if (
+                not isinstance(selected, dict)
+                or str(selected.get("session_id") or "").strip() != session_id
+            ):
+                selected = item
+            title = str(
+                selected.get("title")
+                or selected.get("topic")
+                or selected.get("active_goal")
+                or item.get("title")
+                or item.get("topic")
+                or "جلسة بلا عنوان"
+            ).strip()
+            session_number = stable_numbers.get(session_id)
+            option = {
+                "session_id": session_id,
+                "session_number": session_number,
+                "title": title,
+                "topic": str(selected.get("topic") or selected.get("active_goal") or ""),
+                "summary": str(selected.get("summary") or ""),
             }
-        selected_id = candidates[0].get("session_id")
+            pending_candidates.append(option)
+            score = item.get("match_score")
+            score_text = (
+                f" — مطابقة {float(score) * 100:.0f}%"
+                if isinstance(score, (int, float))
+                else ""
+            )
+            number_text = f" — الجلسة #{session_number}" if session_number is not None else ""
+            lines.append(
+                f"- الخيار {option_number}{number_text}: {title}"
+                f"{score_text} [{session_id or '?'}]"
+            )
+            public_item = {
+                **option,
+                "match_score": score if isinstance(score, (int, float)) else None,
+                "evidence": [],
+            }
+            evidence = EvidenceRetriever.retrieve(
+                str(selector.get("query") or raw or ""),
+                scope="saved",
+                session_id=session_id,
+                record=selected,
+                limit=1,
+            ) if session_id else []
+            if evidence:
+                exchange = evidence[0]
+                exchange_id = str(exchange.get("exchange_id") or "").strip()
+                matched_terms = [
+                    str(term) for term in exchange.get("matched_terms") or []
+                    if str(term).strip()
+                ]
+                if matched_terms:
+                    lines.append(
+                        "  سبب المطابقة: " + "، ".join(matched_terms[:6])
+                    )
+                for field, speaker, speaker_label in (
+                    ("user", "user", "المستخدم"),
+                    ("assistant", "assistant", "الوكيل"),
+                ):
+                    content = " ".join(str(exchange.get(field) or "").split())
+                    if not content:
+                        continue
+                    excerpt = content[:220]
+                    if len(content) > len(excerpt) and " " in excerpt:
+                        excerpt = excerpt.rsplit(" ", 1)[0]
+                    suffix = "…" if len(content) > len(excerpt) else ""
+                    source = f" [{exchange_id}]" if exchange_id else ""
+                    lines.append(f"  دليل {speaker_label}{source}: {excerpt}{suffix}")
+                    public_item["evidence"].append({
+                        "exchange_id": exchange_id or None,
+                        "speaker": speaker,
+                        "text": content,
+                        "matched_terms": matched_terms,
+                    })
+            elif option["summary"]:
+                if isinstance(score, (int, float)):
+                    lines.append(
+                        "  سبب المطابقة: تشابه كلمات البحث مع محتوى الجلسة المحفوظ."
+                    )
+                lines.append(f"  ملخص محفوظ: {option['summary']}")
+            elif isinstance(score, (int, float)):
+                lines.append(
+                    "  سبب المطابقة: تشابه كلمات البحث مع محتوى الجلسة المحفوظ."
+                )
+            public_candidates.append(public_item)
+
+        memory = getattr(dialogue_memory, "state", None)
+        if memory is not None:
+            memory.pending_clarification = {
+                "kind": "saved_session_choice",
+                "query": str(selector.get("query") or raw),
+                "candidates": pending_candidates,
+                "report_mode": report_mode,
+                "output_kind": selector.get("output_kind"),
+                "topic_filter": selector.get("topic_filter"),
+            }
+        return {
+            "status": "needs_clarification",
+            "intent": intent,
+            "source": "saved_session_selector",
+            "evidence_scope": "saved_sessions",
+            "executed": False,
+            "text": "\n".join(lines),
+            "sessions": public_candidates,
+        }
     if route_decision is not None and str(getattr(route_decision, "route", "")) == "L-SESSION":
         authorized_ref = getattr(route_decision, "session_ref", None)
         authorized_id = str(getattr(authorized_ref, "session_id", "") or "").strip()
@@ -484,14 +568,16 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     "executed": False,
                     "requested_session_number": requested_number,
                     "authorized_session_number": authorized_number,
-                    "text": "رقم الجلسة المحدد لا يطابق رقم الجلسة الذي أجازه قرار التوجيه.",
+                    "failure_reason": "session_number_mismatch",
+                    "text": "رقم الجلسة لا يطابق سجلًا محفوظًا يمكن التحقق منه. اختر رقمًا من النتائج المعروضة.",
                 }
         if selected_id and not authorized_id:
             return {
                 "status": "needs_clarification", "intent": intent,
                 "source": "route_decision_unresolved_session_guard",
                 "executed": False,
-                "text": "لم يصدر قرار التوجيه مرجعًا لجلسة واحدة؛ يلزم تضييق البحث أو تحديد رقم الجلسة.",
+                "failure_reason": "session_selection_required",
+                "text": "وجدت سجلًا محتملًا، لكن أحتاج إلى اختيارك قبل فتحه.",
             }
         if authorized_id:
             if selected_id and str(selected_id).strip() != authorized_id:
@@ -501,7 +587,8 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     "executed": False,
                     "requested_session_id": str(selected_id),
                     "authorized_session_id": authorized_id,
-                    "text": "معرّف الجلسة المحلول لا يطابق مرجع الجلسة الذي أجازه قرار التوجيه.",
+                    "failure_reason": "session_identity_mismatch",
+                    "text": "لم أتمكن من تأكيد أن هذا هو السجل الذي طلبته. اختر جلسة من النتائج المعروضة.",
                 }
             selected_id = authorized_id
     # An explicit selection must resolve to that exact saved record.            # Never fall back to the live/current session when a selected ID is

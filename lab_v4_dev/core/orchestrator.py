@@ -127,7 +127,8 @@ class Orchestrator:
                 "status": "denied",
                 "source": "prepared_execution_route_guard",
                 "executed": False,
-                "text": "لا يمكن تسليم تنفيذ مجهز دون قرار L-EXEC ونطاق أدلة work_state.",
+                "failure_reason": "prepared_execution_not_authorized",
+                "text": "تعذّر بدء التنفيذ بأمان. أعد إرسال الطلب التنفيذي بوضوح.",
             }
 
         def intent_value(value):
@@ -138,7 +139,8 @@ class Orchestrator:
                 "status": "denied",
                 "source": "prepared_execution_intent_guard",
                 "executed": False,
-                "text": "نية التنفيذ المجهزة لا تطابق النية التي أجازها قرار التوجيه.",
+                "failure_reason": "intent_mismatch",
+                "text": "لم أتمكن من مطابقة الطلب مع العملية المناسبة. وضّح ما تريد فعله.",
             }
 
         loop = getattr(self.agent, "loop", None)
@@ -189,7 +191,8 @@ class Orchestrator:
                 "intent": (parsed or {}).get("intent"),
                 "source": "route_decision_required",
                 "executed": False,
-                "text": "لا يمكن تنفيذ طلب تشغيلي دون قرار توجيه صادر عن ConversationManager.",
+                "failure_reason": "final_route_unavailable",
+                "text": "تعذّر اختيار المعالج المناسب لهذا الطلب.",
             }
 
         if route_decision is not None:
@@ -200,7 +203,8 @@ class Orchestrator:
                     "intent": (parsed or {}).get("intent"),
                     "source": "route_decision_handle_guard",
                     "executed": False,
-                    "text": "قرار التوجيه لا يمنح Orchestrator ملكية هذا الطلب.",
+                    "failure_reason": "request_owner_mismatch",
+                    "text": "تعذّر توجيه الطلب إلى المعالج المناسب. أعد صياغة ما تريد.",
                 }
             parsed_intent = (parsed or {}).get("intent")
             decision_intent = getattr(route_decision, "intent", None)
@@ -212,7 +216,8 @@ class Orchestrator:
                     "intent": parsed_intent,
                     "source": "route_decision_intent_mismatch",
                     "executed": False,
-                    "text": "النية الفعلية لا تطابق النية التي أجازها قرار التوجيه.",
+                    "failure_reason": "intent_mismatch",
+                    "text": "لم أتمكن من مطابقة الطلب مع العملية المناسبة. وضّح ما تريد فعله.",
                 }
             selector_kind = str(((parsed or {}).get("session_selector") or {}).get("kind") or "none")
             saved_session_operation = (
@@ -228,7 +233,8 @@ class Orchestrator:
                     "intent": parsed_intent,
                     "source": "route_decision_saved_session_owner_guard",
                     "executed": False,
-                    "text": "لا يسمح قرار التوجيه الحالي بقراءة جلسة محفوظة أو استعادتها.",
+                    "failure_reason": "saved_session_not_authorized",
+                    "text": "لا يمكنني فتح جلسة محفوظة ضمن هذا الطلب. اطلب البحث عن الجلسة أو اخترها أولًا.",
                 }
             if authorized_route == "L-SESSION" and parsed_intent not in (Intent.SESSION_RESTORE, Intent.RESUME):
                 return {
@@ -236,7 +242,8 @@ class Orchestrator:
                     "intent": (parsed or {}).get("intent"),
                     "source": "route_decision_session_guard",
                     "executed": False,
-                    "text": "الطلب لا يطابق مسار استعادة الجلسة الذي أجازه قرار التوجيه.",
+                    "failure_reason": "session_request_mismatch",
+                    "text": "تعذّر تحديد الجلسة المطلوبة. اختر جلسة محفوظة أو اطلب عرض الجلسات المتاحة.",
                 }
 
             evidence_scope = str(getattr(route_decision, "evidence_scope", "none") or "none")
@@ -245,7 +252,8 @@ class Orchestrator:
                     "status": "denied", "intent": parsed_intent,
                     "source": "route_decision_work_evidence_guard",
                     "executed": False,
-                    "text": "مسار التنفيذ لا يملك نطاق الأدلة المطلوب لحالة العمل.",
+                    "failure_reason": "work_evidence_unavailable",
+                    "text": "تعذّر العثور على معلومات عمل كافية لتنفيذ هذا الطلب.",
                 }
             if authorized_route == "L-SESSION" and evidence_scope not in {
                 "none", "saved_session", "saved_sessions",
@@ -254,7 +262,8 @@ class Orchestrator:
                     "status": "denied", "intent": parsed_intent,
                     "source": "route_decision_session_evidence_guard",
                     "executed": False,
-                    "text": "مسار الجلسات لا يسمح بقراءة أدلة خارج نطاق الجلسات المحفوظة.",
+                    "failure_reason": "saved_evidence_unavailable",
+                    "text": "تعذّر الوصول إلى سجل محفوظ مناسب لهذا الطلب.",
                 }
             if authorized_route in {"L-EXEC", "P-TOOL"} and evidence_scope in {
                 "saved_session", "saved_sessions", "live_exchanges",
@@ -263,14 +272,17 @@ class Orchestrator:
                     "status": "denied", "intent": parsed_intent,
                     "source": "route_decision_cross_scope_guard",
                     "executed": False,
-                    "text": "لا يمكن توسيع نطاق الأدلة خارج المجال الذي أجازه قرار التوجيه.",
+                    "failure_reason": "evidence_scope_mismatch",
+                    "evidence_scope": evidence_scope,
+                    "text": "تعذّر إكمال الطلب باستخدام مصدر المعلومات المتاح. وضّح ما تريد تنفيذه.",
                 }
             if authorized_route == "P-TOOL" and evidence_scope != "none":
                 return {
                     "status": "denied", "intent": parsed_intent,
                     "source": "route_decision_provider_evidence_guard",
                     "executed": False,
-                    "text": "مسار المزود لا يملك نطاق أدلة محلية؛ استخدم مالك الأدلة المحلي المناسب.",
+                    "failure_reason": "provider_evidence_unavailable",
+                    "text": "لا أستطيع الإجابة من المصدر المتاح حاليًا.",
                 }
 
         if route_decision is not None and authorized_route == "L-SESSION":
@@ -295,7 +307,9 @@ class Orchestrator:
                         "intent": (parsed or {}).get("intent"),
                         "source": "route_decision_evidence_scope_guard",
                         "executed": False,
-                        "text": "قرار التوجيه لا يحدد نطاق أدلة محفوظًا صالحًا لهذا المخرج.",
+                        "failure_reason": "saved_evidence_scope_unavailable",
+                        "evidence_scope": evidence_scope,
+                        "text": "تعذّر الوصول إلى سجل محفوظ مناسب لهذا الطلب.",
                     }
 
         # DNI-10: task chains are executable work and may run only when the

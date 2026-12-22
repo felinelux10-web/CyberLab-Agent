@@ -1,0 +1,247 @@
+from types import SimpleNamespace
+
+from lab_v4_dev.core.contracts import RouteDecision
+from lab_v4_dev.intent.intents import Intent
+from lab_v4_dev.memory.session_state import (
+    resolve_saved_session_choice,
+    search_sessions,
+    session_route_contract,
+    session_selector,
+)
+from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+from lab_v4_dev.nlu.conversation_semantics import classify_conversation_semantics
+
+
+def test_retrieval_feature_complaint_is_not_a_saved_history_request():
+    text = "لدينا مشكلة في استرجاع المواضيع السابقة"
+
+    semantics = classify_conversation_semantics(text)
+    selection = session_route_contract(text)
+
+    assert semantics["conversation_act"] != "CONVERSATION_HISTORY_QUERY"
+    assert selection["kind"] in {"none", "reference"}
+
+
+def test_historical_topic_search_stays_unselected_until_user_confirms(monkeypatch):
+    candidates = [
+        {
+            "session_id": "dialogue-art",
+            "session_type": "dialogue",
+            "title": "الفن التشكيلي والنحت البارز",
+            "active_goal": "الفن التشكيلي والنحت البارز",
+            "match_score": 0.91,
+        },
+        {
+            "session_id": "dialogue-sculpture",
+            "session_type": "dialogue",
+            "title": "الرسم والنقش",
+            "active_goal": "الرسم والنقش",
+            "match_score": 0.54,
+        },
+    ]
+    state = SimpleNamespace(session_id="live-session", pending_clarification=None)
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=SimpleNamespace(state=state)),
+        agent=None,
+    )
+    decision = RouteDecision(
+        route="L-SESSION",
+        evidence_scope="saved_sessions",
+        intent=Intent.SESSION_RESTORE,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.search_sessions",
+        lambda *args, **kwargs: candidates,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_index",
+        lambda: candidates,
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="استرجع موضوع الفن التشكيلي والنحت البارز الذي ناقشناه سابقاً",
+        route_decision=decision,
+        session_selector={
+            "kind": "search",
+            "query": "الفن التشكيلي والنحت البارز",
+            "report_mode": "summary",
+        },
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert result["source"] == "saved_session_selector"
+    assert "الفن التشكيلي والنحت البارز" in result["text"]
+    assert "dialogue-art" in result["text"]
+    assert "قرار التوجيه" not in result["text"]
+    assert state.pending_clarification["kind"] == "saved_session_choice"
+
+
+def test_historical_topic_request_without_session_number_selects_archive_search():
+    selection = session_route_contract(
+        "استرجع موضوع الفن التشكيلي والنحت البارز الذي ناقشناه سابقاً"
+    )
+
+    assert selection["kind"] == "search"
+    assert selection["output_kind"] == "summary"
+    assert "الفن التشكيلي والنحت البارز" in selection["query"]
+
+
+def test_saved_dialogue_search_matches_simple_arabic_typos(monkeypatch):
+    records = [{
+        "session_id": "dialogue-art",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة محفوظة",
+    }]
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_index",
+        lambda: records,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state._saved_dialogue_search_content",
+        lambda item: ["الفن التشكيلي والنحت البارز"],
+    )
+
+    matches = search_sessions("التشطيلي النخث", limit=5)
+
+    assert matches
+    assert matches[0]["session_id"] == "dialogue-art"
+
+
+def test_general_previous_topic_question_reads_saved_dialogue_inventory():
+    selection = session_route_contract("هل تتذكر أي موضوع سابق ناقشناه من قبل؟")
+
+    assert selection["kind"] == "list"
+    assert selection["session_type"] == "dialogue"
+    assert selection["report_mode"] == "summaries"
+
+
+def test_explicit_historical_typo_query_enters_candidate_search():
+    selection = session_selector(
+        "استرجع موضوع الفن التشطيلي والنخث البارز الذي ناقشناه سابقاً"
+    )
+
+    assert selection["kind"] == "search"
+    assert "التشطيلي" in selection["query"]
+    assert "النخث" in selection["query"]
+
+
+def test_topic_candidates_show_original_speaker_evidence(monkeypatch):
+    session_id = "dialogue-art"
+    saved_record = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "dialogue_state": {
+            "session_id": session_id,
+            "exchange_archive": [{
+                "session_id": session_id,
+                "exchange_id": "art-exchange-9",
+                "exchange_index": 1,
+                "target": "الفن التشكيلي والنحت البارز",
+                "user": "ناقشنا تشكيل طبقة الجبس ونحت البارز.",
+                "assistant": "يمكنك استخدام أداة مناسبة لتشكيل السطح.",
+            }],
+        },
+    }
+    state = SimpleNamespace(session_id="live-session", pending_clarification=None)
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=SimpleNamespace(state=state)),
+        agent=None,
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.search_sessions",
+        lambda *args, **kwargs: [{**saved_record, "match_score": 0.9}],
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_index",
+        lambda: [saved_record],
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_by_id",
+        lambda session_id: saved_record if session_id == saved_record["session_id"] else {},
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="استرجع موضوع الفن التشكيلي والنحت البارز",
+        session_selector={
+            "kind": "search",
+            "query": "الفن التشكيلي والنحت البارز",
+            "report_mode": "summary",
+        },
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert "الجلسة #1" in result["text"]
+    assert "دليل المستخدم" in result["text"]
+    assert "art-exchange-9" in result["text"]
+    assert "ناقشنا تشكيل طبقة الجبس" in result["text"]
+    assert "يمكنك استخدام أداة" in result["text"]
+    assert state.pending_clarification["candidates"][0]["session_number"] == 1
+
+
+def test_general_topic_inventory_excludes_the_live_session(monkeypatch):
+    live = {
+        "session_id": "live-session",
+        "session_type": "dialogue",
+        "title": "الحوار الجاري",
+        "status": "active",
+    }
+    saved = {
+        "session_id": "saved-film-session",
+        "session_type": "dialogue",
+        "title": "الأفلام",
+        "topic": "الأفلام",
+        "summary": "نقاش محفوظ عن الأفلام.",
+        "status": "completed",
+    }
+    state = SimpleNamespace(session_id="live-session", pending_clarification=None)
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=SimpleNamespace(state=state)),
+        agent=None,
+    )
+    search_calls = []
+
+    def fake_search(query, **kwargs):
+        search_calls.append((query, kwargs))
+        return [saved]
+
+    monkeypatch.setattr("lab_v4_dev.memory.session_state.search_sessions", fake_search)
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_index",
+        lambda: [live, saved],
+    )
+    monkeypatch.setattr(
+        "lab_v4_dev.memory.session_state.get_session_by_id",
+        lambda session_id: saved if session_id == saved["session_id"] else {},
+    )
+
+    selection = session_route_contract("هل تتذكر أي موضوع سابق ناقشناه من قبل؟")
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="هل تتذكر أي موضوع سابق ناقشناه من قبل؟",
+        session_selector=selection,
+    )
+
+    assert search_calls == [("", {
+        "limit": 5,
+        "exclude_session_id": "live-session",
+        "session_type": "dialogue",
+    })]
+    assert "الأفلام" in result["text"]
+    assert "الحوار الجاري" not in result["text"]
+
+
+def test_candidate_choice_accepts_the_displayed_stable_session_number():
+    candidates = [{
+        "session_id": "saved-session-74",
+        "session_number": 74,
+        "title": "الفلك والفضاء",
+    }]
+
+    assert resolve_saved_session_choice("74", candidates) == "saved-session-74"

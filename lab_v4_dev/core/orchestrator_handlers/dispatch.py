@@ -179,7 +179,8 @@ def route_request(
             "status": "denied", "intent": intent,
             "source": "route_decision_required_at_dispatch",
             "executed": False,
-            "text": "لا يمكن اختيار مالك تنفيذ دون قرار توجيه نهائي صالح.",
+            "failure_reason": "final_route_unavailable",
+            "text": "تعذّر اختيار المعالج المناسب لهذا الطلب.",
         }
     intent_value = str(getattr(intent, "value", intent) or "").casefold()
     authorized_intent = str(
@@ -190,7 +191,8 @@ def route_request(
             "status": "denied", "intent": intent,
             "source": "route_decision_intent_mismatch",
             "executed": False,
-            "text": "النية المطلوب تنفيذها لا تطابق النية التي أجازها قرار التوجيه.",
+            "failure_reason": "intent_mismatch",
+            "text": "لم أتمكن من مطابقة الطلب مع العملية المناسبة. وضّح ما تريد فعله.",
         }
 
     if route_decision.route == "CLARIFY":
@@ -243,7 +245,9 @@ def route_request(
             "status": "denied", "intent": intent,
             "source": "route_decision_cross_scope_guard",
             "executed": False,
-            "text": "لا يمكن توسيع نطاق الأدلة خارج المجال الذي أجازه قرار التوجيه.",
+            "failure_reason": "evidence_scope_mismatch",
+            "evidence_scope": evidence_scope,
+            "text": "تعذّر إكمال الطلب باستخدام مصدر المعلومات المتاح. وضّح ما تريد تنفيذه.",
         }
     if route_decision.route == "P-TOOL" and evidence_scope != "none":
         return {
@@ -270,7 +274,9 @@ def route_request(
                 "status": "denied", "intent": intent,
                 "source": "route_decision_evidence_scope_guard",
                 "executed": False,
-                "text": "قرار التوجيه لا يحدد نطاق أدلة محفوظًا صالحًا لهذا المخرج.",
+                "failure_reason": "saved_evidence_scope_unavailable",
+                "evidence_scope": evidence_scope,
+                "text": "تعذّر الوصول إلى سجل محفوظ مناسب لهذا الطلب.",
             }
     reusable_skills = []
     skill_memory = None
