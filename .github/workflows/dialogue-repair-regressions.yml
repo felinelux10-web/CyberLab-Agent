@@ -46,6 +46,7 @@ jobs:
             tests/test_session_index_stability.py \
             tests/test_historical_dialogue_retrieval_regressions.py \
             tests/test_all_saved_sessions_semantic_report.py \
+            tests/test_retrieval_contracts.py \
             tests/test_dialogue_knowledge_provenance.py \
             tests/test_conversation_archive.py \
             tests/test_dialogue_memory_eval_matrix.py \

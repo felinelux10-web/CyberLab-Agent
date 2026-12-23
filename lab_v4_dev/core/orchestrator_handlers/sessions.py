@@ -416,29 +416,37 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         live_session_id = str(
             getattr(live_state, "session_id", "") or ""
         ).strip()
-        search_options = {
-            "limit": 5,
-            "exclude_session_id": live_session_id or None,
-            "session_type": "dialogue",
-        }
         archive = getattr(
             getattr(getattr(orchestrator, "agent", None), "memory", None),
             "conversations",
             None,
         )
-        if callable(getattr(archive, "search_session_matches", None)):
-            search_options["archive"] = archive
-        candidates = search_sessions(
-            selector.get("query", raw),
-            **search_options,
+        candidate_request = RetrievalRequest(
+            query=str(selector.get("query") or raw or ""),
+            scope="saved",
+            exclude_session_id=live_session_id or None,
+            limit=5,
         )
+        candidate_result = search_saved_sessions(
+            candidate_request,
+            archive=archive,
+            session_type="dialogue",
+        )
+        candidates = [
+            dict(hit.metadata)
+            for hit in candidate_result.hits
+        ]
         if not candidates:
             return {"status": "success", "intent": intent,
                     "text": (
                         "بحثت في الجلسات الحوارية المحفوظة المتاحة، لكن لم أجد "
                         "تطابقًا كافيًا. جرّب كلمات أخرى من الموضوع."
                     )}
-        from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+        from lab_v4_dev.memory.retrieval_contracts import (
+            RetrievalRequest,
+            retrieve_dialogue_evidence,
+            search_saved_sessions,
+        )
         from lab_v4_dev.memory.dialogue_knowledge import (
             retrieve_completed_dialogue_exchanges,
         )
@@ -462,13 +470,20 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                 or str(selected.get("session_id") or "").strip() != session_id
             ):
                 selected = item
-            evidence = EvidenceRetriever.retrieve(
-                str(selector.get("query") or raw or ""),
-                scope="saved",
-                session_id=session_id,
+            evidence_result = retrieve_dialogue_evidence(
+                RetrievalRequest(
+                    query=str(selector.get("query") or raw or ""),
+                    scope="saved",
+                    session_id=session_id,
+                    limit=1,
+                ),
                 record=selected,
-                limit=1,
-            ) if session_id else []
+            ) if session_id else None
+            evidence = (
+                [dict(hit.metadata) for hit in evidence_result.hits]
+                if evidence_result is not None
+                else []
+            )
             if not evidence:
                 _, source_exchanges = retrieve_completed_dialogue_exchanges(selected)
                 if source_exchanges:
