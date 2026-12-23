@@ -1354,7 +1354,10 @@ class ConversationArchive:
                 if session_id:
                     sql += " AND m.session_id=?"
                     params.append(str(session_id))
-                sql += " ORDER BY m.id DESC LIMIT ?"
+                sql += (
+                     " ORDER BY bm25(conversation_messages_normalized_fts) ASC, "
+                     "m.id DESC LIMIT ?"
+                 )
                 params.append(cap)
                 try:
                     indexed = [
@@ -1375,7 +1378,10 @@ class ConversationArchive:
                 if session_id:
                     sql += " AND m.session_id=?"
                     params.append(str(session_id))
-                sql += " ORDER BY m.id DESC LIMIT ?"
+                sql += (
+                     " ORDER BY bm25(conversation_messages_fts) ASC, "
+                     "m.id DESC LIMIT ?"
+                 )
                 params.append(cap)
                 try:
                     indexed = [
