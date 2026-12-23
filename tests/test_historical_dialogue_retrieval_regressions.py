@@ -489,3 +489,17 @@ def test_dialogue_search_falls_back_to_metadata_only_without_transcript(monkeypa
     assert matches[0]["session_id"] == "legacy-metadata-topic"
 
 
+
+def test_named_topic_previous_reference_supports_common_verb_forms():
+    cases = (
+        ("هل تتذكر موضوع الفلك الذي ناقشنا فيه سابقاً؟", "الفلك"),
+        ("ما موضوع الفلك الذي تحدثنا عنه من قبل؟", "الفلك"),
+        ("موضوع الفن الذي تكلمنا فيه في السابق", "الفن"),
+    )
+
+    for query, expected_topic in cases:
+        selection = session_selector(query)
+        assert selection["kind"] == "search"
+        assert selection["query"] == expected_topic
+
+
