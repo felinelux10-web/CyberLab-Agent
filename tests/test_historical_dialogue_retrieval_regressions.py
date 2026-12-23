@@ -396,3 +396,96 @@ def test_explicit_restore_topic_query_strips_previous_discussion_clause():
     assert selection["query"] == "الفن التشكيلي والنحت البارز"
 
 
+
+
+def test_dialogue_search_uses_transcript_not_metadata_when_archive_exists(monkeypatch):
+    decoy = {
+        "session_id": "metadata-only-decoy",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "ما اللون الذي أضفته إلى اللوحة؟",
+        "summary": "الألوان الذهبية والبيضاء والزرقاء التي أضفتها إلى اللوحة.",
+    }
+    actual = {
+        "session_id": "transcript-backed-topic",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة محفوظة",
+        "summary": "جلسة حوار عامة.",
+    }
+    details = {
+        "metadata-only-decoy": {
+            **decoy,
+            "dialogue_state": {
+                "session_id": "metadata-only-decoy",
+                "exchange_archive": [{
+                    "session_id": "metadata-only-decoy",
+                    "exchange_id": "retrieval-only",
+                    "user": "ما الألوان التي ذكرتها؟",
+                    "assistant": "ذكرت الألوان الذهبية والبيضاء والزرقاء.",
+                }],
+            },
+        },
+        "transcript-backed-topic": {
+            **actual,
+            "dialogue_state": {
+                "session_id": "transcript-backed-topic",
+                "exchange_archive": [{
+                    "session_id": "transcript-backed-topic",
+                    "exchange_id": "original-topic",
+                    "user": "أضفت الألوان الذهبية والبيضاء والزرقاء إلى اللوحة.",
+                    "assistant": "هذه الألوان استُخدمت في العمل الفني.",
+                }],
+            },
+        },
+    }
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: [decoy, actual],
+    )
+    monkeypatch.setattr(
+        session_state, "_load_session_detail",
+        lambda session_id: details.get(session_id, {}),
+    )
+    monkeypatch.setattr(
+        session_state, "_load_sqlite_dialogue_exchanges", lambda _session_id: [],
+    )
+
+    matches = search_sessions(
+        "ما اللون الذي أضفته؟",
+        limit=5,
+        session_type="dialogue",
+    )
+
+    assert [item["session_id"] for item in matches] == [
+        "transcript-backed-topic",
+    ]
+
+
+def test_dialogue_search_falls_back_to_metadata_only_without_transcript(monkeypatch):
+    legacy = {
+        "session_id": "legacy-metadata-topic",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "الفن التشكيلي والنحت البارز",
+        "summary": "جلسة قديمة عن الفن التشكيلي والنحت البارز.",
+    }
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: [legacy],
+    )
+    monkeypatch.setattr(
+        session_state, "_load_session_detail", lambda _session_id: legacy,
+    )
+    monkeypatch.setattr(
+        session_state, "_load_sqlite_dialogue_exchanges", lambda _session_id: [],
+    )
+
+    matches = search_sessions(
+        "الفن التشكيلي",
+        limit=5,
+        session_type="dialogue",
+    )
+
+    assert matches
+    assert matches[0]["session_id"] == "legacy-metadata-topic"
+
+

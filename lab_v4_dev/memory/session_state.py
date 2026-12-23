@@ -513,7 +513,10 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
 
 def _saved_dialogue_search_content(item: dict) -> list[str]:
     """Read searchable topic evidence from all exact-session dialogue stores."""
-    from lab_v4_dev.memory.dialogue_knowledge import _is_retrieval_control_exchange
+    from lab_v4_dev.memory.dialogue_knowledge import (
+        _is_dialogue_scope_exchange,
+        _is_retrieval_control_exchange,
+    )
 
     session_id = str(item.get("session_id") or "").strip()
     if not session_id:
@@ -536,7 +539,7 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
     if dialogue_id and dialogue_id != session_id:
         dialogue = {}
 
-    parts = [
+    metadata_parts = [
         str(dialogue.get("last_topic") or ""),
         str(detail.get("title") or ""),
         str(detail.get("topic") or ""),
@@ -544,6 +547,13 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         str(detail.get("summary") or ""),
         str(detail.get("current_state") or ""),
     ]
+    metadata_parts = [
+        part for part in metadata_parts
+        if part.strip()
+        and not _is_generated_dialogue_label(part)
+        and not _is_dialogue_control_text(part)
+    ]
+    dialogue_parts = []
 
     archive_keys = (
         "transcript_archive",
@@ -570,10 +580,12 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         if isinstance(exchange, str):
             value = exchange.strip()
             if value and value not in seen:
-                parts.append(value)
+                dialogue_parts.append(value)
                 seen.add(value)
             continue
         if not isinstance(exchange, dict):
+            continue
+        if not _is_dialogue_scope_exchange(exchange):
             continue
         exchange_session = str(exchange.get("session_id") or "").strip()
         if exchange_session and exchange_session != session_id:
@@ -604,9 +616,13 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         if exchange_parts:
             joined = " ".join(exchange_parts)
             if joined not in seen:
-                parts.append(joined)
+                dialogue_parts.append(joined)
                 seen.add(joined)
 
+    # Transcript evidence outranks descriptive metadata. Metadata is retained
+    # only for legacy sessions that have no exchange archive at all; an archive
+    # containing only control/work exchanges must not become a false topic hit.
+    parts = dialogue_parts if archives else metadata_parts
     return [
         part.strip()
         for part in parts
@@ -686,11 +702,19 @@ def search_sessions(query: str = "", *, status: str | None = None,
         candidates.append(candidate)
     if not needle:
         return sorted(candidates, key=_session_updated_key, reverse=True)[:max(1, int(limit))]
+    search_fields = (
+        ("_dialogue_content",)
+        if str(session_type or "").strip().casefold() == "dialogue"
+        else (
+            "title", "project", "topic", "active_goal", "summary",
+            "current_state", "next_step", "confirmed_achievements",
+            "completed_work", "decisions", "open_questions",
+            "_dialogue_content",
+        )
+    )
     ranked = rank_memory_records(
         needle, candidates,
-        fields=("title","project","topic","active_goal","summary","current_state","next_step",
-                "confirmed_achievements","completed_work","decisions","open_questions",
-                "_dialogue_content"),
+        fields=search_fields,
         minimum_score=0,
     )
     fts_by_session = {}
