@@ -271,3 +271,41 @@ def test_repeated_topic_analysis_excludes_retrieval_control_exchanges(monkeypatc
     assert session_state.analyze_repeated_dialogue_topics() == []
 
 
+
+
+def test_filtered_report_header_identifies_selected_scope(monkeypatch):
+    selected = _dialogue(
+        "selected-scope",
+        "الفن التشكيلي والنحت البارز",
+        "ما الفرق بين الفن التشكيلي والنحت البارز؟",
+        "يعالج الفن الشكل والسطح بطرق مختلفة.",
+        "الفن التشكيلي والنحت البارز",
+    )
+    outside_scope = _dialogue(
+        "outside-selected-scope",
+        "الفلك والفضاء",
+        "كيف نرصد النجوم البعيدة؟",
+        "يعتمد الرصد على الضوء الواصل إلينا.",
+        "الفلك والفضاء",
+    )
+    records = {item["session_id"]: item for item in (selected, outside_scope)}
+    index = [selected, outside_scope]
+    monkeypatch.setattr(session_state, "get_session_index", lambda: index)
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: records.get(session_id, {}),
+    )
+
+    filtered_report = session_state.build_all_sessions_report([selected])
+    full_report = session_state.build_all_sessions_report()
+
+    assert filtered_report.splitlines()[0] == "=== التقرير التحليلي للجلسات المحددة ==="
+    assert filtered_report.splitlines()[1].startswith(
+        "نطاق التقرير: الجلسات المحددة ضمن نطاق الاسترجاع الحالي"
+    )
+    assert full_report.splitlines()[0] == "=== التقرير التحليلي لجميع الجلسات المحفوظة ==="
+    assert full_report.splitlines()[1] == (
+        "نطاق التقرير: جميع السجلات في فهرس الجلسات المحفوظة."
+    )
+
+

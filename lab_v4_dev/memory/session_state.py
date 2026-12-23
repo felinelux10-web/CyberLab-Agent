@@ -3848,6 +3848,8 @@ def _enrich_session_fields(data: dict) -> dict:
 
 def build_all_sessions_report(sessions: list[dict] | None = None, *, session_type: str | None = None) -> str:
     """Build an aggregate, non-transcript report from every selected saved session."""
+    from lab_v4_dev.memory.dialogue_knowledge import _is_retrieval_control_exchange
+
     index = get_session_index()
     selected = sessions if isinstance(sessions, list) else index
     wanted_type = str(session_type or "").strip().casefold()
@@ -3892,7 +3894,10 @@ def build_all_sessions_report(sessions: list[dict] | None = None, *, session_typ
         if kind == "dialogue":
             exchanges = [
                 item for item in _dialogue_exchanges(session)
-                if not _is_dialogue_control_exchange(item)
+                if (
+                    not _is_dialogue_control_exchange(item)
+                    and not _is_retrieval_control_exchange(item)
+                )
             ]
             dialogue_state = session.get("dialogue_state")
             dialogue_session_id = (
@@ -3916,9 +3921,41 @@ def build_all_sessions_report(sessions: list[dict] | None = None, *, session_typ
         })
 
     total = len(records)
+    index_ids = {
+        str(item.get("session_id") or "").strip()
+        for item in index
+        if isinstance(item, dict) and str(item.get("session_id") or "").strip()
+    }
+    selected_ids = {
+        str(item.get("session_id") or "").strip()
+        for item in selected
+        if isinstance(item, dict) and str(item.get("session_id") or "").strip()
+    }
+    full_scope = selected_ids == index_ids
+    if full_scope and not wanted_type:
+        report_title = "=== التقرير التحليلي لجميع الجلسات المحفوظة ==="
+        scope_description = "جميع السجلات في فهرس الجلسات المحفوظة."
+    elif full_scope and wanted_type == "dialogue":
+        report_title = "=== التقرير التحليلي لجميع جلسات الحوار المحفوظة ==="
+        scope_description = "جميع سجلات الحوار المطابقة في فهرس الجلسات المحفوظة."
+    elif full_scope and wanted_type == "work":
+        report_title = "=== التقرير التحليلي لجميع السجلات غير الحوارية المحفوظة ==="
+        scope_description = "جميع السجلات غير الحوارية المطابقة في فهرس الجلسات المحفوظة."
+    elif full_scope:
+        report_title = "=== التقرير التحليلي للسجلات المحفوظة المطابقة ==="
+        scope_description = f"جميع السجلات المطابقة في فهرس الجلسات المحفوظة ({wanted_type})."
+    elif wanted_type == "dialogue":
+        report_title = "=== التقرير التحليلي لجلسات الحوار المحددة ==="
+        scope_description = f"جلسات الحوار المحددة ضمن نطاق الاسترجاع الحالي ({len(selected_ids)} معرّفاً)."
+    else:
+        report_title = "=== التقرير التحليلي للجلسات المحددة ==="
+        scope_description = f"الجلسات المحددة ضمن نطاق الاسترجاع الحالي ({len(selected_ids)} معرّفاً)"
+        if wanted_type:
+            scope_description += f" ({wanted_type})"
+        scope_description += "."
     lines = [
-        "=== التقرير التحليلي لجميع الجلسات المحفوظة ===",
-        f"نطاق التقرير: جميع السجلات المطابقة في فهرس الجلسات المحفوظة{(' (' + wanted_type + ')') if wanted_type else ''}.",
+        report_title,
+        f"نطاق التقرير: {scope_description}",
         f"إجمالي الجلسات المشمولة: {total}.",
         f"- جلسات الحوار: {counts['dialogue']}.",
         f"- جلسات العمل: {counts['work']}.",
