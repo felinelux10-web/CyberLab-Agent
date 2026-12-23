@@ -305,3 +305,27 @@ def test_saved_dialogue_search_excludes_retrieval_control_exchanges(monkeypatch)
     assert "أستخدم سكيناً ومفكاً وملعقة" in joined
 
 
+
+
+def test_saved_dialogue_search_matches_arabic_inflection_variants(monkeypatch):
+    records = [{
+        "session_id": "dialogue-colors",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة محفوظة",
+    }]
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: records,
+    )
+    monkeypatch.setattr(
+        session_state,
+        "_saved_dialogue_search_content",
+        lambda _item: ["أضفت الألوان الذهبية والبيضاء والزرقاء إلى اللوحة."],
+    )
+
+    matches = search_sessions("ما اللون الذي أضفته؟", limit=5)
+
+    assert matches
+    assert matches[0]["session_id"] == "dialogue-colors"
+
+

@@ -615,11 +615,11 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
 
 
 def _fuzzy_dialogue_match_score(query: str, content: list[str]) -> float:
-    """Score dialogue content when a few query tokens contain simple typos."""
-    from lab_v4_dev.memory.intelligence import memory_tokens
+    """Score dialogue content with the same Arabic normalization as evidence retrieval."""
+    from lab_v4_dev.memory.dialogue_knowledge import _token_list
 
-    query_tokens = memory_tokens(query)
-    content_tokens = memory_tokens(" ".join(content))
+    query_tokens = set(_token_list(query))
+    content_tokens = set(_token_list(" ".join(content)))
     if not query_tokens or not content_tokens:
         return 0.0
 
