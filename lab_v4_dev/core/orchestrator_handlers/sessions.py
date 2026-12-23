@@ -416,11 +416,21 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         live_session_id = str(
             getattr(live_state, "session_id", "") or ""
         ).strip()
+        search_options = {
+            "limit": 5,
+            "exclude_session_id": live_session_id or None,
+            "session_type": "dialogue",
+        }
+        archive = getattr(
+            getattr(getattr(orchestrator, "agent", None), "memory", None),
+            "conversations",
+            None,
+        )
+        if callable(getattr(archive, "search_session_matches", None)):
+            search_options["archive"] = archive
         candidates = search_sessions(
             selector.get("query", raw),
-            limit=5,
-            exclude_session_id=live_session_id or None,
-            session_type="dialogue",
+            **search_options,
         )
         if not candidates:
             return {"status": "success", "intent": intent,

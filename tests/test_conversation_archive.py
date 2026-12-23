@@ -638,6 +638,8 @@ def test_message_search_falls_back_when_existing_fts_index_is_incomplete():
     assert len(hits) == 1
     assert hits[0]["speaker"] == "user"
     assert "الصباغة المائية" in hits[0]["content"]
+    session_hits = archive.search_session_matches("الصباغة المائية")
+    assert session_hits[0]["session_id"] == "fts-fallback-session"
 
 
 def test_relevant_skill_requires_a_positive_success_majority():
@@ -824,3 +826,34 @@ def test_topic_appearance_backfill_is_idempotent_for_existing_sqlite_messages():
         "already_migrated": True,
         "imported_appearances": 0,
     }
+
+
+
+def test_fts_search_ranks_relevant_old_exchange_before_newer_shallow_match():
+    archive = make_archive()
+    archive.append_exchange(
+        session_id="older-deep-match",
+        exchange_id="older-deep-match:1",
+        exchange_index=1,
+        user_text="أضفت الألوان الذهبية والبيضاء والزرقاء إلى اللوحة.",
+        assistant_text="الألوان الذهبية والبيضاء والزرقاء مناسبة للوحة.",
+    )
+    archive.append_exchange(
+        session_id="newer-shallow-match",
+        exchange_id="newer-shallow-match:1",
+        exchange_index=1,
+        user_text="تحدثنا عن الألوان فقط.",
+        assistant_text="نعم.",
+    )
+    archive.rebuild_normalized_search_index(batch_size=10)
+
+    hits = archive.search_messages("الألوان الذهبية البيضاء الزرقاء", limit=10)
+    session_hits = archive.search_session_matches(
+        "الألوان الذهبية البيضاء الزرقاء", limit=10,
+    )
+
+    assert hits[0]["session_id"] == "older-deep-match"
+    assert session_hits[0]["session_id"] == "older-deep-match"
+    assert session_hits[0]["matched_exchanges"] >= 1
+
+

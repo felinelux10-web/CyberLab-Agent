@@ -329,3 +329,59 @@ def test_saved_dialogue_search_matches_arabic_inflection_variants(monkeypatch):
     assert matches[0]["session_id"] == "dialogue-colors"
 
 
+
+
+
+def test_saved_session_search_uses_fts_depth_as_a_tie_breaker(monkeypatch):
+    records = [
+        {
+            "session_id": "session-shallow",
+            "session_type": "dialogue",
+            "status": "completed",
+            "title": "جلسة محفوظة",
+        },
+        {
+            "session_id": "session-deep",
+            "session_type": "dialogue",
+            "status": "completed",
+            "title": "جلسة محفوظة",
+        },
+    ]
+
+    class FakeArchive:
+        def search_session_matches(self, query, *, limit):
+            assert query == "الفن التشكيلي"
+            assert limit == 100
+            return [
+                {
+                    "session_id": "session-deep",
+                    "best_rank": -3.0,
+                    "matched_exchanges": 4,
+                    "user_hits": 3,
+                },
+                {
+                    "session_id": "session-shallow",
+                    "best_rank": -0.5,
+                    "matched_exchanges": 1,
+                    "user_hits": 1,
+                },
+            ]
+
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: records,
+    )
+    monkeypatch.setattr(
+        session_state,
+        "_saved_dialogue_search_content",
+        lambda _item: ["الفن التشكيلي والنحت البارز"],
+    )
+
+    matches = search_sessions(
+        "الفن التشكيلي", limit=2, archive=FakeArchive(),
+    )
+
+    assert [item["session_id"] for item in matches] == [
+        "session-deep", "session-shallow",
+    ]
+
+

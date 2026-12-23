@@ -656,7 +656,8 @@ def _fuzzy_dialogue_match_score(query: str, content: list[str]) -> float:
 def search_sessions(query: str = "", *, status: str | None = None,
                     project: str | None = None, limit: int = 10,
                     exclude_session_id: str | None = None,
-                    session_type: str | None = None) -> list:
+                    session_type: str | None = None,
+                    archive=None) -> list:
     """Search saved sessions, optionally excluding the active dialogue owner.
 
     Exclusion is identity-based and happens before candidate content is loaded
@@ -692,6 +693,20 @@ def search_sessions(query: str = "", *, status: str | None = None,
                 "_dialogue_content"),
         minimum_score=0,
     )
+    fts_by_session = {}
+    search_session_matches = getattr(archive, "search_session_matches", None)
+    if callable(search_session_matches):
+        try:
+            for match in search_session_matches(needle, limit=100):
+                if not isinstance(match, dict):
+                    continue
+                matched_id = str(match.get("session_id") or "").strip()
+                if matched_id:
+                    fts_by_session[matched_id] = match
+        except Exception:
+            # FTS is an optional derived index; the exact-session transcript
+            # matcher below remains the fallback source of retrieval evidence.
+            fts_by_session = {}
     by_id = {
         str(candidate.get("session_id") or "").strip(): candidate
         for candidate in candidates
@@ -705,6 +720,21 @@ def search_sessions(query: str = "", *, status: str | None = None,
             )
             if fuzzy_score > base_score:
                 item["match_score"] = fuzzy_score
+        fts_match = fts_by_session.get(
+            str(item.get("session_id") or "").strip()
+        )
+        if (
+            fts_match
+            and str(candidate.get("session_type") or "").casefold() == "dialogue"
+        ):
+            try:
+                item["_fts_best_rank"] = float(fts_match.get("best_rank") or 0.0)
+                item["_fts_matched_exchanges"] = int(
+                    fts_match.get("matched_exchanges") or 0
+                )
+                item["_fts_user_hits"] = int(fts_match.get("user_hits") or 0)
+            except (TypeError, ValueError):
+                pass
     ranked = [
         item for item in ranked
         if not isinstance(item.get("match_score"), (int, float))
@@ -712,6 +742,9 @@ def search_sessions(query: str = "", *, status: str | None = None,
     ]
     ranked.sort(key=lambda item: (
         float(item.get("match_score") or 0.0),
+        int(item.get("_fts_matched_exchanges") or 0),
+        int(item.get("_fts_user_hits") or 0),
+        -float(item.get("_fts_best_rank") or 0.0),
         _session_updated_key(item),
         _safe_session_count(item.get("access_count", item.get("hits", 0))),
     ), reverse=True)

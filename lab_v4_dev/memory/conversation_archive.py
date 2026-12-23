@@ -1406,6 +1406,119 @@ class ConversationArchive:
         params.append(cap)
         return [dict(row) for row in self.conn.execute(sql, params).fetchall()]
 
+
+
+    def search_session_matches(self, query: str, *, limit: int = 20) -> list[dict]:
+        """Rank saved-session candidates by FTS relevance and exchange depth."""
+        needle = str(query or "").strip()
+        if not needle:
+            return []
+        cap = max(1, min(100, int(limit)))
+
+        def indexed_matches(table: str, expression: str) -> list[dict]:
+            if not expression:
+                return []
+            row_cap = min(10000, max(1000, cap * 50))
+            sql = f"""SELECT
+                         m.session_id,
+                         m.exchange_id,
+                         m.id AS message_id,
+                         m.speaker,
+                         bm25({table}) AS fts_rank
+                      FROM {table} f
+                      JOIN conversation_messages m ON m.id=f.rowid
+                      WHERE {table} MATCH ?
+                      ORDER BY fts_rank ASC, m.id DESC
+                      LIMIT ?"""
+            try:
+                rows = [
+                    dict(row)
+                    for row in self.conn.execute(
+                        sql, (expression, row_cap),
+                    ).fetchall()
+                ]
+            except Exception:
+                return []
+
+            grouped = {}
+            for row in rows:
+                session_id = str(row.get("session_id") or "").strip()
+                if not session_id:
+                    continue
+                item = grouped.setdefault(session_id, {
+                    "session_id": session_id,
+                    "matched_messages": 0,
+                    "matched_exchanges": 0,
+                    "user_hits": 0,
+                    "best_rank": None,
+                    "latest_message_id": 0,
+                    "_exchange_ids": set(),
+                })
+                item["matched_messages"] += 1
+                exchange_id = str(
+                    row.get("exchange_id")
+                    or f"legacy:{row.get('message_id')}"
+                )
+                item["_exchange_ids"].add(exchange_id)
+                if str(row.get("speaker") or "").casefold() == "user":
+                    item["user_hits"] += 1
+                rank = float(row.get("fts_rank") or 0.0)
+                if item["best_rank"] is None or rank < item["best_rank"]:
+                    item["best_rank"] = rank
+                item["latest_message_id"] = max(
+                    item["latest_message_id"], int(row.get("message_id") or 0),
+                )
+
+            matches = []
+            for item in grouped.values():
+                item["matched_exchanges"] = len(item.pop("_exchange_ids"))
+                matches.append(item)
+            matches.sort(key=lambda item: (
+                float(item.get("best_rank") or 0.0),
+                -int(item.get("user_hits") or 0),
+                -int(item.get("matched_exchanges") or 0),
+                -int(item.get("latest_message_id") or 0),
+            ))
+            return matches[:cap]
+
+        if (
+            self.normalized_fts_available
+            and self.migration_complete("normalized_conversation_fts_v1")
+        ):
+            matches = indexed_matches(
+                "conversation_messages_normalized_fts",
+                self._normalized_fts_query(needle),
+            )
+            if matches:
+                return matches
+
+        if self.fts_available:
+            matches = indexed_matches(
+                "conversation_messages_fts", self._fts_query(needle),
+            )
+            if matches:
+                return matches
+
+        tokens = re.findall(r"[\w\u0600-\u06ff]+", needle, flags=re.UNICODE)[:20]
+        tokens = tokens or [needle]
+        sql = (
+            "SELECT session_id, COUNT(*) AS matched_messages, "
+            "COUNT(DISTINCT COALESCE(exchange_id, 'legacy:' || id)) "
+            "AS matched_exchanges, "
+            "SUM(CASE WHEN speaker='user' THEN 1 ELSE 0 END) AS user_hits, "
+            "0.0 AS best_rank, MAX(id) AS latest_message_id "
+            "FROM conversation_messages WHERE ("
+            + " OR ".join("content LIKE ?" for _ in tokens)
+            + ") GROUP BY session_id "
+            "ORDER BY user_hits DESC, matched_exchanges DESC, "
+            "matched_messages DESC, latest_message_id DESC LIMIT ?"
+        )
+        params = ["%" + token + "%" for token in tokens]
+        params.append(cap)
+        return [
+            dict(row) for row in self.conn.execute(sql, params).fetchall()
+        ]
+
     def read_context(self, message_id: int, *, before: int = 2,
                      after: int = 2) -> list[dict]:
         """Read neighboring exchanges from the same session as a search hit."""
