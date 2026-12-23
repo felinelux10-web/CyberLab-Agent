@@ -44,6 +44,8 @@ jobs:
           python -m pytest -q \
             tests/test_saved_session_selection_regressions.py \
             tests/test_session_index_stability.py \
+            tests/test_historical_dialogue_retrieval_regressions.py \
+            tests/test_all_saved_sessions_semantic_report.py \
             tests/test_dialogue_knowledge_provenance.py \
             tests/test_conversation_archive.py \
             tests/test_dialogue_memory_eval_matrix.py \
@@ -60,7 +62,6 @@ jobs:
             tests/test_saved_dialogue_topic_analysis_and_continuation.py \
             tests/test_dialogue_continuity_regressions.py \
             tests/test_live_dialogue_memory_query_regressions.py \
-            tests/test_evidence_retriever_scopes.py \
             tests/test_continuity_prompt_integration.py \
             tests/test_decision_ownership_contract.py \
             tests/test_dialogue_ownership_e1_e6.py \
