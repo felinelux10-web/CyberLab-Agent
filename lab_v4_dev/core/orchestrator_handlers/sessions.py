@@ -418,7 +418,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         ).strip()
         from lab_v4_dev.memory.retrieval_contracts import (
             RetrievalRequest,
-            retrieve_dialogue_evidence,
+            retrieve_dialogue_evidence as retrieve_dialogue_evidence_result,
             search_saved_sessions,
         )
         from lab_v4_dev.memory.dialogue_knowledge import (
@@ -470,7 +470,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                 or str(selected.get("session_id") or "").strip() != session_id
             ):
                 selected = item
-            evidence_result = retrieve_dialogue_evidence(
+            evidence_result = retrieve_dialogue_evidence_result(
                 RetrievalRequest(
                     query=str(selector.get("query") or raw or ""),
                     scope="saved",
