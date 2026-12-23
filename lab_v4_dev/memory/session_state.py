@@ -439,23 +439,23 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
                 )
             except (TypeError, ValueError):
                 current_time = None
-            for candidate_index in fingerprints.get(fingerprint, []):
-                candidate = merged[candidate_index]
-                candidate_index = candidate.get("exchange_index")
-                current_index = current.get("exchange_index")
+            for candidate_position in fingerprints.get(fingerprint, []):
+                candidate = merged[candidate_position]
+                candidate_exchange_index = candidate.get("exchange_index")
+                current_exchange_index = current.get("exchange_index")
                 # The writer may regenerate an ID while importing a legacy
                 # copy of the same exchange. When both records carry a
                 # canonical sequence number, differing indexes prove they
                 # are separate turns and must not be fingerprint-deduplicated.
                 try:
-                    candidate_index = int(candidate_index or 0)
-                    current_index = int(current_index or 0)
+                    candidate_exchange_index = int(candidate_exchange_index or 0)
+                    current_exchange_index = int(current_exchange_index or 0)
                 except (TypeError, ValueError):
-                    candidate_index = current_index = 0
+                    candidate_exchange_index = current_exchange_index = 0
                 if (
-                    candidate_index > 0
-                    and current_index > 0
-                    and candidate_index != current_index
+                    candidate_exchange_index > 0
+                    and current_exchange_index > 0
+                    and candidate_exchange_index != current_exchange_index
                 ):
                     continue
                 try:
@@ -477,7 +477,7 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
                     except TypeError:
                         within_duplicate_window = False
                     if within_duplicate_window:
-                        duplicate_index = candidate_index
+                        duplicate_index = candidate_position
                         break
         if duplicate_index is not None:
             prior = merged[duplicate_index]
