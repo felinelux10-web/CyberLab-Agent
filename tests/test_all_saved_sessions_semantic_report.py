@@ -191,3 +191,54 @@ def test_report_does_not_treat_provider_failure_as_session_knowledge():
     assert not any("أنا بخير" in item for item in insights)
     assert not any("تعذر توليد شرح" in item for item in insights)
     assert any("هوية الوكيل وآلية عمله" in item for item in insights)
+
+
+def test_filtered_report_does_not_count_repeated_topics_outside_its_scope(monkeypatch):
+    selected = _dialogue(
+        "selected-art",
+        "الفن التجريدي والنقش البارز",
+        "ما الفرق بين الفن التجريدي والنقش البارز؟",
+        "يرتبط الفرق بأسلوب معالجة الشكل والسطح.",
+        "الفن التجريدي والنقش البارز",
+    )
+    outside_scope = _dialogue(
+        "outside-art",
+        "الفن التجريدي والنقش البارز",
+        "كيف نطبق الفن التجريدي؟",
+        "يمكن استخدام أشكال مجردة.",
+        "الفن التجريدي والنقش البارز",
+    )
+    records = {item["session_id"]: item for item in (selected, outside_scope)}
+    index = [selected, outside_scope]
+    monkeypatch.setattr(session_state, "get_session_index", lambda: index)
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: records.get(session_id, {}),
+    )
+
+    report = session_state.build_all_sessions_report([selected])
+
+    assert "إجمالي الجلسات المشمولة: 1" in report
+    assert "ظهر في 2 جلسات حوار مستقلة" not in report
+
+
+def test_filtered_report_deduplicates_repeated_session_ids(monkeypatch):
+    selected = _dialogue(
+        "selected-art-duplicate",
+        "الفن التجريدي والنقش البارز",
+        "ما الفرق بين الفن التجريدي والنقش البارز؟",
+        "يرتبط الفرق بأسلوب معالجة الشكل والسطح.",
+        "الفن التجريدي والنقش البارز",
+    )
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [selected])
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: selected if session_id == selected["session_id"] else {},
+    )
+
+    report = session_state.build_all_sessions_report([selected, dict(selected)])
+
+    assert "إجمالي الجلسات المشمولة: 1" in report
+    assert report.count("الجلسة رقم 1 —") == 1
+
+

@@ -3421,7 +3421,9 @@ def build_session_restore_summary(data: dict | None = None, *, report_mode: str 
 
 
 
-def analyze_repeated_dialogue_topics(*, limit: int = 8) -> list[dict]:
+def analyze_repeated_dialogue_topics(
+    *, limit: int = 8, sessions: list[dict] | None = None,
+) -> list[dict]:
     """Find topics supported by multiple distinct saved dialogue sessions.
 
     Session identity and numbering come from the canonical session index.
@@ -3458,14 +3460,23 @@ def analyze_repeated_dialogue_topics(*, limit: int = 8) -> list[dict]:
         return normalized_tokens
 
     index = get_session_index()
-    for number, item in enumerate(index, 1):
+    stable_numbers = {
+        str(item.get("session_id") or "").strip(): number
+        for number, item in enumerate(index, 1)
+        if isinstance(item, dict) and str(item.get("session_id") or "").strip()
+    }
+    selected = sessions if isinstance(sessions, list) else index
+    seen_session_ids = set()
+    for item in selected:
         if not isinstance(item, dict):
             continue
         if str(item.get("session_type") or "").casefold() != "dialogue":
             continue
         session_id = str(item.get("session_id") or "").strip()
-        if not session_id:
+        if not session_id or session_id in seen_session_ids:
             continue
+        seen_session_ids.add(session_id)
+        number = stable_numbers.get(session_id, "?")
         detail = get_session_by_id(session_id)
         session = detail if isinstance(detail, dict) and detail else item
         if str(session.get("session_id") or "").strip() != session_id:
@@ -3795,12 +3806,14 @@ def build_all_sessions_report(sessions: list[dict] | None = None, *, session_typ
     counts = {"dialogue": 0, "work": 0, "other": 0}
     status_counts = {}
     topic_counts = {}
+    seen_session_ids = set()
     for entry in selected:
         if not isinstance(entry, dict):
             continue
         session_id = str(entry.get("session_id") or "").strip()
-        if not session_id:
+        if not session_id or session_id in seen_session_ids:
             continue
+        seen_session_ids.add(session_id)
         detail = get_session_by_id(session_id)
         session = detail if (
             isinstance(detail, dict)
@@ -3864,7 +3877,11 @@ def build_all_sessions_report(sessions: list[dict] | None = None, *, session_typ
     else:
         lines.append("- لا توجد سجلات جلسات مطابقة.")
     lines.extend(["", "2) المحاور والموضوعات المتكررة"])
-    repeated = analyze_repeated_dialogue_topics(limit=8) if not wanted_type or wanted_type == "dialogue" else []
+    repeated = (
+        analyze_repeated_dialogue_topics(sessions=selected, limit=8)
+        if not wanted_type or wanted_type == "dialogue"
+        else []
+    )
     if repeated:
         for item in repeated:
             lines.append(f"- {item['topic']}: ظهر في {item['session_count']} جلسات حوار مستقلة.")
