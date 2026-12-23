@@ -385,3 +385,13 @@ def test_saved_session_search_uses_fts_depth_as_a_tie_breaker(monkeypatch):
     ]
 
 
+
+def test_explicit_restore_topic_query_strips_previous_discussion_clause():
+    selection = session_selector(
+        "استرجع موضوع الفن التشكيلي والنحت البارز الذي ناقشناه سابقاً"
+    )
+
+    assert selection["kind"] == "search"
+    assert selection["query"] == "الفن التشكيلي والنحت البارز"
+
+
