@@ -416,6 +416,14 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         live_session_id = str(
             getattr(live_state, "session_id", "") or ""
         ).strip()
+        from lab_v4_dev.memory.retrieval_contracts import (
+            RetrievalRequest,
+            retrieve_dialogue_evidence,
+            search_saved_sessions,
+        )
+        from lab_v4_dev.memory.dialogue_knowledge import (
+            retrieve_completed_dialogue_exchanges,
+        )
         archive = getattr(
             getattr(getattr(orchestrator, "agent", None), "memory", None),
             "conversations",
@@ -442,14 +450,6 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                         "بحثت في الجلسات الحوارية المحفوظة المتاحة، لكن لم أجد "
                         "تطابقًا كافيًا. جرّب كلمات أخرى من الموضوع."
                     )}
-        from lab_v4_dev.memory.retrieval_contracts import (
-            RetrievalRequest,
-            retrieve_dialogue_evidence,
-            search_saved_sessions,
-        )
-        from lab_v4_dev.memory.dialogue_knowledge import (
-            retrieve_completed_dialogue_exchanges,
-        )
 
         stable_numbers = {
             str(entry.get("session_id") or ""): index + 1
