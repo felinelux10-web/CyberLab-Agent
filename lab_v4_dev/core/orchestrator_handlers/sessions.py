@@ -439,6 +439,9 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                         "تطابقًا كافيًا. جرّب كلمات أخرى من الموضوع."
                     )}
         from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+        from lab_v4_dev.memory.dialogue_knowledge import (
+            retrieve_completed_dialogue_exchanges,
+        )
 
         stable_numbers = {
             str(entry.get("session_id") or ""): index + 1
@@ -451,7 +454,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         ]
         pending_candidates = []
         public_candidates = []
-        for option_number, item in enumerate(candidates, 1):
+        for item in candidates:
             session_id = str(item.get("session_id") or "").strip()
             selected = get_session_by_id(session_id) if session_id else {}
             if (
@@ -459,6 +462,20 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                 or str(selected.get("session_id") or "").strip() != session_id
             ):
                 selected = item
+            evidence = EvidenceRetriever.retrieve(
+                str(selector.get("query") or raw or ""),
+                scope="saved",
+                session_id=session_id,
+                record=selected,
+                limit=1,
+            ) if session_id else []
+            if not evidence:
+                _, source_exchanges = retrieve_completed_dialogue_exchanges(selected)
+                if source_exchanges:
+                    # A saved transcript exists, but it does not support this
+                    # query. Do not substitute its descriptive summary as proof.
+                    continue
+            option_number = len(pending_candidates) + 1
             title = str(
                 selected.get("title")
                 or selected.get("topic")
@@ -492,13 +509,6 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                 "match_score": score if isinstance(score, (int, float)) else None,
                 "evidence": [],
             }
-            evidence = EvidenceRetriever.retrieve(
-                str(selector.get("query") or raw or ""),
-                scope="saved",
-                session_id=session_id,
-                record=selected,
-                limit=1,
-            ) if session_id else []
             if evidence:
                 exchange = evidence[0]
                 exchange_id = str(exchange.get("exchange_id") or "").strip()
@@ -540,6 +550,23 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     "  سبب المطابقة: تشابه كلمات البحث مع محتوى الجلسة المحفوظ."
                 )
             public_candidates.append(public_item)
+
+        if not public_candidates:
+            memory = getattr(dialogue_memory, "state", None)
+            if memory is not None:
+                memory.pending_clarification = None
+            return {
+                "status": "success",
+                "intent": intent,
+                "source": "saved_session_selector",
+                "evidence_scope": "saved_sessions",
+                "executed": False,
+                "text": (
+                    "لم أعثر على تبادل محفوظ يثبت صلة الجلسات المرشحة بالموضوع "
+                    "المطلوب. لم أستخدم الملخصات وحدها لإثبات المطابقة."
+                ),
+                "sessions": [],
+            }
 
         memory = getattr(dialogue_memory, "state", None)
         if memory is not None:

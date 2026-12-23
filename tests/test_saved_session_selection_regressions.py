@@ -1706,3 +1706,112 @@ def test_workstream_continuity_asks_when_multiple_candidates_are_unresolved(monk
     assert result["status"] == "needs_clarification"
     assert "أكثر من مسار عمل" in result["text"]
     assert restored == []
+
+
+def test_saved_search_does_not_use_summary_when_transcript_has_no_matching_evidence(monkeypatch):
+    from lab_v4_dev.memory import session_state
+    from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+
+    context = ContextStore()
+    dialogue_memory = DialogueMemory(context)
+    candidate = {
+        "session_id": "saved-unrelated-transcript",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة محفوظة",
+    }
+    detail = {
+        **candidate,
+        "summary": "الذكاء الاصطناعي والروبوتات.",
+        "dialogue_state": {
+            "session_id": candidate["session_id"],
+            "exchange_archive": [{
+                "session_id": candidate["session_id"],
+                "exchange_id": "unrelated-exchange",
+                "user": "ناقشنا الفخار والنحت اليدوي.",
+                "assistant": "تحدثنا عن الطين وتقنيات التشكيل.",
+            }],
+        },
+    }
+    monkeypatch.setattr(
+        session_state, "search_sessions", lambda *args, **kwargs: [candidate],
+    )
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: [candidate],
+    )
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: detail if session_id == candidate["session_id"] else {},
+    )
+    monkeypatch.setattr(
+        EvidenceRetriever, "retrieve", lambda *args, **kwargs: [],
+    )
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=dialogue_memory),
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="استرجع موضوع الذكاء الاصطناعي",
+        session_selector={
+            "kind": "search",
+            "query": "الذكاء الاصطناعي",
+            "report_mode": "summary",
+        },
+    )
+
+    assert result["status"] == "success"
+    assert result["sessions"] == []
+    assert "لم أعثر على تبادل محفوظ" in result["text"]
+    assert "الذكاء الاصطناعي والروبوتات" not in result["text"]
+
+
+def test_saved_search_keeps_metadata_fallback_when_no_transcript_exists(monkeypatch):
+    from lab_v4_dev.memory import session_state
+    from lab_v4_dev.memory.evidence_retriever import EvidenceRetriever
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+
+    context = ContextStore()
+    dialogue_memory = DialogueMemory(context)
+    candidate = {
+        "session_id": "legacy-metadata-only",
+        "session_type": "dialogue",
+        "status": "completed",
+        "title": "جلسة الفن التشكيلي",
+        "summary": "الفن التشكيلي والنحت البارز.",
+    }
+    monkeypatch.setattr(
+        session_state, "search_sessions", lambda *args, **kwargs: [candidate],
+    )
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: [candidate],
+    )
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: candidate if session_id == candidate["session_id"] else {},
+    )
+    monkeypatch.setattr(
+        EvidenceRetriever, "retrieve", lambda *args, **kwargs: [],
+    )
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(dialogue_memory=dialogue_memory),
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="استرجع موضوع الفن التشكيلي",
+        session_selector={
+            "kind": "search",
+            "query": "الفن التشكيلي",
+            "report_mode": "summary",
+        },
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert len(result["sessions"]) == 1
+    assert "الفن التشكيلي والنحت البارز" in result["text"]
+
+
