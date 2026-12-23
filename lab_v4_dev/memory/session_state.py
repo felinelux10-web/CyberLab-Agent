@@ -697,7 +697,9 @@ def search_sessions(query: str = "", *, status: str | None = None,
     search_session_matches = getattr(archive, "search_session_matches", None)
     if callable(search_session_matches):
         try:
-            for match in search_session_matches(needle, limit=100):
+            for match in search_session_matches(
+                needle, limit=100, exclude_session_id=excluded_id or None,
+            ):
                 if not isinstance(match, dict):
                     continue
                 matched_id = str(match.get("session_id") or "").strip()

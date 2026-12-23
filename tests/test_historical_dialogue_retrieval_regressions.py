@@ -349,9 +349,10 @@ def test_saved_session_search_uses_fts_depth_as_a_tie_breaker(monkeypatch):
     ]
 
     class FakeArchive:
-        def search_session_matches(self, query, *, limit):
+        def search_session_matches(self, query, *, limit, exclude_session_id=None):
             assert query == "الفن التشكيلي"
             assert limit == 100
+            assert exclude_session_id is None
             return [
                 {
                     "session_id": "session-deep",

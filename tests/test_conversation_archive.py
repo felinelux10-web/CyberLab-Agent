@@ -857,3 +857,38 @@ def test_fts_search_ranks_relevant_old_exchange_before_newer_shallow_match():
     assert session_hits[0]["matched_exchanges"] >= 1
 
 
+
+
+
+def test_search_session_matches_excludes_live_session_identity():
+    archive = make_archive()
+    archive.append_exchange(
+        session_id="active-live-session",
+        exchange_id="active-live-session:1",
+        exchange_index=1,
+        user_text="أضفت الألوان الذهبية والبيضاء والزرقاء إلى اللوحة.",
+        assistant_text="الألوان الذهبية والبيضاء والزرقاء مناسبة للوحة.",
+    )
+    archive.append_exchange(
+        session_id="saved-historical-session",
+        exchange_id="saved-historical-session:1",
+        exchange_index=1,
+        user_text="أضفت الألوان الذهبية والبيضاء والزرقاء إلى اللوحة.",
+        assistant_text="الألوان الذهبية والبيضاء والزرقاء مناسبة للوحة.",
+    )
+    archive.rebuild_normalized_search_index(batch_size=10)
+
+    matches = archive.search_session_matches(
+        "الألوان الذهبية البيضاء الزرقاء",
+        limit=10,
+        exclude_session_id="active-live-session",
+    )
+
+    assert matches
+    assert all(
+        item["session_id"] != "active-live-session"
+        for item in matches
+    )
+    assert matches[0]["session_id"] == "saved-historical-session"
+
+

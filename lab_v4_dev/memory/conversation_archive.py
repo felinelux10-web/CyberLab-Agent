@@ -1414,17 +1414,26 @@ class ConversationArchive:
 
 
 
-    def search_session_matches(self, query: str, *, limit: int = 20) -> list[dict]:
+    def search_session_matches(
+        self, query: str, *, limit: int = 20,
+        exclude_session_id: str | None = None,
+    ) -> list[dict]:
         """Rank saved-session candidates by FTS relevance and exchange depth."""
         needle = str(query or "").strip()
         if not needle:
             return []
         cap = max(1, min(100, int(limit)))
+        excluded_id = str(exclude_session_id or "").strip()
 
         def indexed_matches(table: str, expression: str) -> list[dict]:
             if not expression:
                 return []
             row_cap = min(10000, max(1000, cap * 50))
+            where_sql = f"WHERE {table} MATCH ?"
+            params = [expression]
+            if excluded_id:
+                where_sql += " AND m.session_id<>?"
+                params.append(excluded_id)
             sql = f"""SELECT
                          m.session_id,
                          m.exchange_id,
@@ -1433,15 +1442,14 @@ class ConversationArchive:
                          bm25({table}) AS fts_rank
                       FROM {table} f
                       JOIN conversation_messages m ON m.id=f.rowid
-                      WHERE {table} MATCH ?
+                      {where_sql}
                       ORDER BY fts_rank ASC, m.id DESC
                       LIMIT ?"""
+            params.append(row_cap)
             try:
                 rows = [
                     dict(row)
-                    for row in self.conn.execute(
-                        sql, (expression, row_cap),
-                    ).fetchall()
+                    for row in self.conn.execute(sql, params).fetchall()
                 ]
             except Exception:
                 return []
@@ -1507,19 +1515,24 @@ class ConversationArchive:
 
         tokens = re.findall(r"[\w\u0600-\u06ff]+", needle, flags=re.UNICODE)[:20]
         tokens = tokens or [needle]
+        where_sql = "(" + " OR ".join(
+            "content LIKE ?" for _ in tokens
+        ) + ")"
+        params = ["%" + token + "%" for token in tokens]
+        if excluded_id:
+            where_sql += " AND session_id<>?"
+            params.append(excluded_id)
         sql = (
             "SELECT session_id, COUNT(*) AS matched_messages, "
             "COUNT(DISTINCT COALESCE(exchange_id, 'legacy:' || id)) "
             "AS matched_exchanges, "
             "SUM(CASE WHEN speaker='user' THEN 1 ELSE 0 END) AS user_hits, "
             "0.0 AS best_rank, MAX(id) AS latest_message_id "
-            "FROM conversation_messages WHERE ("
-            + " OR ".join("content LIKE ?" for _ in tokens)
-            + ") GROUP BY session_id "
+            "FROM conversation_messages WHERE " + where_sql + " "
+            "GROUP BY session_id "
             "ORDER BY user_hits DESC, matched_exchanges DESC, "
             "matched_messages DESC, latest_message_id DESC LIMIT ?"
         )
-        params = ["%" + token + "%" for token in tokens]
         params.append(cap)
         return [
             dict(row) for row in self.conn.execute(sql, params).fetchall()
