@@ -242,3 +242,32 @@ def test_filtered_report_deduplicates_repeated_session_ids(monkeypatch):
     assert report.count("الجلسة رقم 1 —") == 1
 
 
+
+
+def test_repeated_topic_analysis_excludes_retrieval_control_exchanges(monkeypatch):
+    first = _dialogue(
+        "retrieval-control-a",
+        "جلسة محفوظة",
+        "ما الأدوات التي ذكرتها؟",
+        "ذكرت سكيناً ومفكاً وملعقة.",
+        "الأدوات المنزلية البسيطة",
+    )
+    second = _dialogue(
+        "retrieval-control-b",
+        "جلسة محفوظة",
+        "ما الأدوات التي ذكرتها؟",
+        "ذكرت سكيناً ومفكاً وملعقة.",
+        "الأدوات المنزلية البسيطة",
+    )
+    records = {item["session_id"]: item for item in (first, second)}
+    monkeypatch.setattr(
+        session_state, "get_session_index", lambda: [first, second],
+    )
+    monkeypatch.setattr(
+        session_state, "get_session_by_id",
+        lambda session_id: records.get(session_id, {}),
+    )
+
+    assert session_state.analyze_repeated_dialogue_topics() == []
+
+

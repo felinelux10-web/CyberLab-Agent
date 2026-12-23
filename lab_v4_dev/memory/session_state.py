@@ -513,6 +513,8 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
 
 def _saved_dialogue_search_content(item: dict) -> list[str]:
     """Read searchable topic evidence from all exact-session dialogue stores."""
+    from lab_v4_dev.memory.dialogue_knowledge import _is_retrieval_control_exchange
+
     session_id = str(item.get("session_id") or "").strip()
     if not session_id:
         return []
@@ -581,7 +583,10 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
             continue
         if exchange.get("state_boundary_only") or exchange.get("recall_only"):
             continue
-        if _is_dialogue_control_exchange(exchange):
+        if (
+            _is_dialogue_control_exchange(exchange)
+            or _is_retrieval_control_exchange(exchange)
+        ):
             continue
         exchange_parts = []
         for field in (
@@ -3430,6 +3435,8 @@ def analyze_repeated_dialogue_topics(
     Topic evidence comes only from each matching dialogue archive; work
     checkpoints and the live DialogueMemory are never consulted.
     """
+    from lab_v4_dev.memory.dialogue_knowledge import _is_retrieval_control_exchange
+
     clusters: list[dict] = []
     stop_words = {
         "من", "في", "عن", "على", "الى", "إلى", "مع", "بين", "حول",
@@ -3484,7 +3491,10 @@ def analyze_repeated_dialogue_topics(
         exchanges = _dialogue_exchanges(session)
         meaningful = [
             exchange for exchange in exchanges
-            if not _is_dialogue_control_exchange(exchange)
+            if (
+                not _is_dialogue_control_exchange(exchange)
+                and not _is_retrieval_control_exchange(exchange)
+            )
         ]
         dialogue = session.get("dialogue_state") or {}
         if not meaningful and isinstance(dialogue, dict):
@@ -3500,6 +3510,7 @@ def analyze_repeated_dialogue_topics(
                 and not exchange.get("recall_only")
                 and not exchange.get("state_boundary_only")
                 and not _is_dialogue_control_exchange(exchange)
+                and not _is_retrieval_control_exchange(exchange)
             ]
         if not meaningful:
             continue

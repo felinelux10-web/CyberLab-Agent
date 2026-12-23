@@ -8,6 +8,7 @@ from lab_v4_dev.memory.session_state import (
     session_route_contract,
     session_selector,
 )
+from lab_v4_dev.memory import session_state
 from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
 from lab_v4_dev.nlu.conversation_semantics import classify_conversation_semantics
 
@@ -255,3 +256,52 @@ def test_candidate_choice_accepts_the_displayed_stable_session_number():
     }]
 
     assert resolve_saved_session_choice("74", candidates) == "saved-session-74"
+
+
+def test_saved_dialogue_search_excludes_retrieval_control_exchanges(monkeypatch):
+    session_id = "saved-dialogue-control-filter"
+    record = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "جلسة محفوظة",
+    }
+    detail = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": session_id,
+            "last_topic": "موضوع عام",
+            "exchange_archive": [
+                {
+                    "session_id": session_id,
+                    "exchange_id": "retrieval-control",
+                    "user": "ما الأدوات التي ذكرتها؟",
+                    "assistant": "ذكرت سكيناً ومفكاً وملعقة.",
+                    "target": "الأدوات المنزلية البسيطة",
+                },
+                {
+                    "session_id": session_id,
+                    "exchange_id": "original-topic",
+                    "user": "أستخدم سكيناً ومفكاً وملعقة في العمل الفني.",
+                    "assistant": "يمكن استخدامها لتشكيل السطح.",
+                    "target": "الفن التشكيلي",
+                },
+            ],
+        },
+    }
+    monkeypatch.setattr(
+        session_state, "_load_session_detail",
+        lambda requested: detail if requested == session_id else {},
+    )
+    monkeypatch.setattr(
+        session_state, "_load_sqlite_dialogue_exchanges", lambda _session_id: [],
+    )
+
+    content = session_state._saved_dialogue_search_content(record)
+    joined = " ".join(content)
+
+    assert "ما الأدوات التي ذكرتها" not in joined
+    assert "ذكرت سكيناً ومفكاً وملعقة" not in joined
+    assert "أستخدم سكيناً ومفكاً وملعقة" in joined
+
+
