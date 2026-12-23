@@ -257,6 +257,45 @@ def test_sqlite_merge_deduplicates_legacy_exchange_with_new_writer_id(monkeypatc
     assert "sqlite-generated-id" in transcript[0]["merged_exchange_ids"]
 
 
+def test_sqlite_merge_dedup_uses_list_position_not_exchange_sequence(monkeypatch):
+    sid = "merge-offset-sequence-session"
+    legacy = {
+        "session_id": sid,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": sid,
+            "transcript_archive": [{
+                "session_id": sid,
+                "exchange_id": "legacy-json-id",
+                "exchange_index": 7,
+                "timestamp": "2026-11-23T12:00:00+00:00",
+                "target": "الجبس",
+                "user": "صببت الجبس بسماكة ثلاثة سنتيمترات.",
+                "assistant": "تم تسجيل السماكة.",
+            }],
+        },
+    }
+    monkeypatch.setattr(
+        session_state, "_load_sqlite_dialogue_exchanges",
+        lambda _sid: [{
+            "session_id": sid,
+            "exchange_id": "sqlite-generated-id",
+            "exchange_index": 7,
+            "timestamp": "2026-11-23T12:00:02+00:00",
+            "target": "الجبس",
+            "user": "صببت الجبس بسماكة ثلاثة سنتيمترات.",
+            "assistant": "تم تسجيل السماكة.",
+        }],
+    )
+
+    merged = session_state._attach_sqlite_dialogue_transcript(legacy, sid)
+
+    transcript = merged["dialogue_state"]["transcript_archive"]
+    assert len(transcript) == 1
+    assert transcript[0]["exchange_index"] == 7
+    assert "sqlite-generated-id" in transcript[0]["merged_exchange_ids"]
+
+
 def test_missing_detail_file_is_marked_as_compact_index_only(monkeypatch):
     monkeypatch.setattr(session_state, "load_session", lambda: {})
     monkeypatch.setattr(session_state, "_load_session_detail", lambda _sid: {})
