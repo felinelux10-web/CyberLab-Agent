@@ -128,6 +128,16 @@ def test_explicit_historical_typo_query_enters_candidate_search():
     assert "النخث" in selection["query"]
 
 
+def test_named_topic_plus_previous_reference_searches_without_restore_verb():
+    selection = session_route_contract(
+        "هل تتذكر موضوع الفن التشكيلي والنحت البارز الذي ناقشناه سابقاً؟"
+    )
+
+    assert selection["kind"] == "search"
+    assert selection["query"] == "الفن التشكيلي والنحت البارز"
+    assert selection["output_kind"] == "summary"
+
+
 def test_topic_candidates_show_original_speaker_evidence(monkeypatch):
     session_id = "dialogue-art"
     saved_record = {

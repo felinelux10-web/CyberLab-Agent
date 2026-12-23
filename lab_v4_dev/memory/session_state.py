@@ -1238,6 +1238,23 @@ def session_selector(raw: str) -> dict:
                 "report_mode": "summary",
             }
 
+    # A named topic followed by an explicit retrospective clause is a
+    # saved-session content search even when the user does not say "استرجع".
+    # Keep the generic "ما الموضوع الذي ناقشناه سابقاً؟" on the previous-dialogue
+    # path because it does not identify a topic to search for.
+    named_topic_previous_reference = re.search(
+        r"(?:موضوع|الموضوع)\s+(.+?)\s+(?:الذي|التي)\s+"
+        r"(?:ناقشناه|ناقشناها|تحدثنا\s+عنه|تكلمنا\s+عنه)\s+"
+        r"(?:سابقا|سابقًا|من\s+قبل|في\s+السابق)(?=[؟?،؛]|$)",
+        text,
+    )
+    if named_topic_previous_reference:
+        query = named_topic_previous_reference.group(1).strip(
+            " \t\r\n.,،؛:!?؟"
+        )
+        if query and query not in {"سابق", "سابقا", "سابقًا"}:
+            return {"kind": "search", "query": query, "report_mode": report_mode}
+
     # A topic-qualified reference to a previous dialogue is a saved-session
     # search, even when the wording says "الحوار السابق" rather than "الجلسة السابقة".
     # Keep generic "ملخص الحوار السابق عن الموضوع" in the live-dialogue route;
