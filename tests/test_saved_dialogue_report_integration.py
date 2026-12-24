@@ -85,7 +85,8 @@ def test_full_saved_dialogue_report_uses_original_exchanges_and_exact_session_sc
         route="L-SESSION",
         session_scope="saved_number",
         session_ref=SessionRef(session_id=session_id, number=72),
-        output_kind="report",
+        # A generic route label must not downgrade the user's explicit full report.
+        output_kind="summary",
         evidence_scope="saved_session",
         provider_allowed=False,
         intent=Intent.SESSION_RESTORE,
@@ -106,6 +107,8 @@ def test_full_saved_dialogue_report_uses_original_exchanges_and_exact_session_sc
     assert result["status"] == "success", result
     assert result["source"] == "saved_session_report"
     assert result["session_id"] == session_id
+    assert result["output_kind"] == "report"
+    assert "# تقرير الجلسة" in result["text"]
     assert result["evidence_exchange_ids"] == [
         "report-exchange-1", "report-exchange-2", "report-exchange-3",
         "report-exchange-4", "report-exchange-5",
@@ -135,6 +138,10 @@ def test_brief_summary_and_detailed_report_are_distinct_narratives():
     assert "إطارًا خشبيًا" in brief
     assert "طبقة حماية شفافة" not in brief
     assert "مفك براغ" in summary
+    assert "# ملخص الجلسة" in summary
+    assert "## لوحة جبسية بارزة" in summary
+    assert "وتشمل المعطيات التي تناولها هذا المحور" not in summary
+    assert "كما تناولت الإجابات" not in summary
     assert "طبقة حماية شفافة" not in summary
     assert "طبقة حماية شفافة" in report
     assert "الذهبي" in report
