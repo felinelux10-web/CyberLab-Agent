@@ -332,7 +332,8 @@ def test_full_saved_report_merges_sqlite_history_beyond_bounded_checkpoint(monke
     assert "ورق صنفرة ناعمًا" in result["text"]
     assert "عدد التبادلات الأصلية:" not in result["text"]
     assert "التبادلات التي تعذر إكمال الرد عليها:" not in result["text"]
-    assert "هل يمكنك تأكيد نوع الورنيش؟" in result["text"]
+    assert "نوع الورنيش" in result["text"]
+    assert "هل يمكنك تأكيد نوع الورنيش؟" not in result["text"]
     assert "[التبادل" not in result["text"]
 
     transcript_decision = RouteDecision(
