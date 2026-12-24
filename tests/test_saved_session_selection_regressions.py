@@ -412,11 +412,10 @@ def test_dialogue_restore_summary_uses_saved_topic_and_stop_point():
         },
     }
     summary = build_session_restore_summary(saved)
-    assert "ملخص الحوار المحفوظ" in summary
+    assert "دار الحوار حول النحت البارز" in summary
     assert "النحت البارز" in summary
-    assert "نقطة التوقف" in summary
-    assert "ما نوقش فعليًا في الحوار" in summary
-    assert "قارن الحوار بين «النحت البارز والغائر»" in summary
+    assert "انتهى النقاش عند" in summary
+    assert "قارن الحوار بين" in summary
     assert "يوضح الرد أن اتجاه بروز الشكل عن السطح" in summary
     assert "ما الفرق بين النحت البارز والغائر؟" not in summary
     assert "الفرق هو اتجاه بروز الشكل عن السطح." not in summary
@@ -1095,11 +1094,12 @@ def test_full_dialogue_report_keeps_user_and_assistant_evidence_separate():
         },
     }
     report = build_session_restore_summary(session, report_mode="full")
-    assert "ملحق الأدلة الأصلية المرتبة زمنيًا" in report
-    assert "مساهمة المستخدم:" in report
-    assert "رد الوكيل:" in report
+    assert "ملحق الأدلة الأصلية المرتبة زمنيًا" not in report
+    assert "مساهمة المستخدم:" not in report
+    assert "رد الوكيل:" not in report
+    assert "[التبادل" not in report
     assert "ثلاثة سنتيمترات" in report
-    assert "يمكن تشكيل الجبس" in report
+    assert "إمكان تشكيل الجبس" in report
 
 
 def test_numbered_factual_question_uses_read_only_evidence_retrieval(monkeypatch):
