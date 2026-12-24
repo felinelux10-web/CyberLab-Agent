@@ -1405,7 +1405,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             "context_restored": None,
             "session_id": str(s.get("session_id") or selected_id or ""),
             "selected_session_id": str(s.get("session_id") or selected_id or ""),
-            "output_kind": selector.get("output_kind") or (
+            "output_kind": (
                 "transcript" if report_mode == "transcript"
                 else "progress" if report_mode == "progress"
                 else "brief" if report_mode == "brief"
