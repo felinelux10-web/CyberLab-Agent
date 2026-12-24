@@ -1135,9 +1135,31 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             report_dialogue_state["session_id"] = dialogue_id or str(
                 dialogue_state.get("session_id") or ""
             )
+            # Merge failed SQLite-backed attempts into the failed archive so
+            # the narrative report can identify genuinely unresolved questions.
+            known_failed_ids = {
+                str(item.get("exchange_id") or "")
+                for item in failed_exchanges
+                if isinstance(item, dict)
+            }
+            for item in all_dialogue_exchanges:
+                if not isinstance(item, dict):
+                    continue
+                status = str(item.get("response_status") or "").casefold()
+                if (
+                    item.get("response_failed")
+                    or status in {"error", "failed", "denied", "unsupported"}
+                ):
+                    exchange_id = str(item.get("exchange_id") or "")
+                    if not exchange_id or exchange_id not in known_failed_ids:
+                        failed_exchanges.append(item)
+                        if exchange_id:
+                            known_failed_ids.add(exchange_id)
             completed_archive = [
                 item for item in all_dialogue_exchanges
                 if not item.get("response_failed")
+                and str(item.get("response_status") or "").casefold()
+                    not in {"error", "failed", "denied", "unsupported"}
             ]
             report_dialogue_state["transcript_archive"] = completed_archive
             report_dialogue_state["exchange_archive"] = completed_archive[-32:]
