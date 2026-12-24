@@ -3308,12 +3308,12 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
     paragraphs = []
     if user_items:
         paragraphs.append(
-            "تحددت ملامح هذا الجانب من المعلومات التي وردت في الحوار: "
+            "وتشمل المعطيات التي تناولها هذا المحور: "
             + "؛ ".join(user_items[:user_limit]).rstrip(" .،؛") + "."
         )
     if assistant_items:
         lead = (
-            "وفي سياق الشرح والمقترحات التي طُرحت أثناء النقاش، "
+            "وتناولت الإجابات شروحًا واقتراحات مرتبطة بالموضوع، منها: "
             if detailed else "كما تناولت الإجابات "
         )
         paragraphs.append(
@@ -3411,15 +3411,37 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         f"تقرير عن جلسة {topic}", "",
         "نظرة عامة",
         (
-            f"يتناول التقرير تطور النقاش حول {topic}، "
-            "ويجمع المعلومات والشرح والنتائج في سياق موضوعي واحد، "
-            "بدون إعادة عرض الرسائل أو ترتيبها كتبادلات منفصلة."
+            f"يتتبع التقرير تطور النقاش حول {topic}، "
+            "ويعرض محاوره ومعلوماته التطبيقية والتوضيحات والنتائج التي يدعمها السجل."
         ),
     ]
     for index, group in enumerate(groups, 1):
         narrative = _dialogue_group_narrative(group, detailed=True)
         if narrative:
             lines.extend(["", group["topic"] or f"المحور {index}", narrative])
+    failed_questions = []
+    for archive_name in ("failed_transcript_archive", "failed_exchange_archive"):
+        archive = dialogue.get(archive_name)
+        for item in (archive if isinstance(archive, list) else []):
+            if not isinstance(item, dict):
+                continue
+            item_session_id = str(item.get("session_id") or dialogue_session_id).strip()
+            if item_session_id != dialogue_session_id:
+                continue
+            if not item.get("response_failed") and str(
+                item.get("response_status") or ""
+            ).casefold() not in {"error", "failed", "denied", "unsupported"}:
+                continue
+            for sentence in _dialogue_narrative_sentences(item.get("user")):
+                if sentence not in failed_questions:
+                    failed_questions.append(sentence)
+    if failed_questions:
+        lines.extend([
+            "",
+            "مسائل لم تكتمل معالجتها",
+            "بقيت بعض المسائل دون إجابة مكتملة، ومن بينها: "
+            + "؛ ".join(failed_questions[:5]).rstrip(" .،؛") + ".",
+        ])
     if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
         lines.extend(["", "نقطة التوقف", f"انتهى النقاش عند {stop_point}."])
     if next_step and next_step not in {
