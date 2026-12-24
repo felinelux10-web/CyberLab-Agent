@@ -209,7 +209,7 @@ def test_detailed_local_narrative_splits_long_topic_into_paragraphs_without_repe
     }
     narrative = session_state._dialogue_group_narrative(group, detailed=True)
 
-    assert narrative.count("\\n\\n") >= 2
+    assert narrative.count("\n\n") >= 2
     assert "تفصيل فني أصلي رقم 1" in narrative
     assert "تفصيل فني أصلي رقم 7" in narrative
 
