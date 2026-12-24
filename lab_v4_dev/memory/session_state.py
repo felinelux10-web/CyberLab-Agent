@@ -3318,8 +3318,8 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
         )
     if assistant_items:
         lead = (
-            "وتناولت الإجابات شروحًا واقتراحات مرتبطة بالموضوع، منها: "
-            if detailed else "كما تناولت الإجابات "
+            "ومن أبرز الخلاصات التي ظهرت في هذا المحور: "
+            if detailed else "ومن أبرز ما برز في النقاش "
         )
         paragraphs.append(
             lead + "؛ ".join(assistant_items[:assistant_limit]).rstrip(" .،؛") + "."
