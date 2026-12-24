@@ -1248,7 +1248,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     batch_numbers = {
                         int(value)
                         for value in _re_module.findall(
-                            r"\\[تبادل محفوظ\\s+(\\d+)\\]", batch_text
+                            r"\[تبادل محفوظ\s+(\d+)\]", batch_text
                         )
                     }
                     mode_instruction = (
@@ -1258,7 +1258,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     )
                     if report_mode == "brief":
                         mode_instruction = "اكتب موجزًا قصيرًا من فقرة واحدة بعنوان رئيسي، يذكر الموضوع وأهم مضمونه."
-                    prompt = "\\n".join([
+                    prompt = "\n".join([
                         mode_instruction,
                         "اكتب بالعربية الفصحى بأسلوب محرر محترف، لا بأسلوب سجل أو محضر.",
                         "استخرج الأفكار الفعلية واربط التفاصيل المتصلة في فقرات منطقية متسلسلة.",
@@ -1294,7 +1294,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                         cited_numbers = [
                             int(value)
                             for value in _re_module.findall(
-                                r"\\[\\s*تبادل محفوظ\\s+(\\d+)\\s*\\]",
+                                r"\[\s*تبادل محفوظ\s+(\d+)\s*\]",
                                 candidate_text,
                             )
                         ]
@@ -1311,14 +1311,14 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                             )
                             break
                         if _re_module.search(
-                            r"(?m)^\\s*(?:[-*]\\s*)?(?:المستخدم|الوكيل|رسالة المستخدم|رد الوكيل)\\s*:",
+                            r"(?m)^\s*(?:[-*]\s*)?(?:المستخدم|الوكيل|رسالة المستخدم|رد الوكيل)\s*:",
                             candidate_text,
                         ):
                             synthesis_failed = True
                             provider_synthesis_rejection_reason = "dialogue_dump_rejected"
                             break
                         candidate_text = _re_module.sub(
-                            r"\\[\\s*تبادل محفوظ\\s+\\d+\\s*\\]\\s*", "",
+                            r"\[\s*تبادل محفوظ\s+\d+\s*\]\s*", "",
                             candidate_text,
                         ).strip()
                         if candidate_text:
@@ -1332,14 +1332,14 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     merged_paragraphs = []
                     seen_paragraphs = set()
                     for part in synthesized_parts:
-                        for paragraph in _re_module.split(r"\\n\\s*\\n", part):
+                        for paragraph in _re_module.split(r"\n\s*\n", part):
                             paragraph = paragraph.strip()
-                            normalized = _re_module.sub(r"[^\\w]+", "", paragraph.casefold())
+                            normalized = _re_module.sub(r"[^\w]+", "", paragraph.casefold())
                             if paragraph and normalized and normalized not in seen_paragraphs:
                                 seen_paragraphs.add(normalized)
                                 merged_paragraphs.append(paragraph)
                     if merged_paragraphs:
-                        summary = "\\n\\n".join(merged_paragraphs)
+                        summary = "\n\n".join(merged_paragraphs)
                         provider_synthesis_used = True
                 # Provider output is untrusted presentation. Reject
                 # role-labelled dialogue dumps even if the model ignored
