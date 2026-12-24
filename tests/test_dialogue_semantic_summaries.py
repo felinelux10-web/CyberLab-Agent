@@ -484,7 +484,10 @@ def test_saved_dialogue_summary_uses_speaker_attributed_knowledge_across_exchang
     assert "بحسب المستخدم، سأصب الجبس" in brief["summary"]
     assert "بحسب المستخدم، سأشكل السطح" in report
     detailed_report = build_session_restore_summary(saved, report_mode="full")
-    assert "مساهمات الوكيل واقتراحاته:" in detailed_report
+    assert "مساهمات الوكيل واقتراحاته:" not in detailed_report
+    assert "[التبادل" not in detailed_report
+    assert "المستخدم:" not in detailed_report
+    assert "الوكيل:" not in detailed_report
     assert "الإطار يحدد حدود العمل." in detailed_report
     assert "summary-user-2" not in brief["summary"]
 
