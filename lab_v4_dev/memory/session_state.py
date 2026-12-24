@@ -3221,17 +3221,118 @@ def summarize_dialogue_exchanges(
     }
 
 
+def _dialogue_narrative_sentences(value: object) -> list[str]:
+    """Normalize source text into content units for narrative synthesis."""
+    text = " ".join(str(value or "").replace("\r", "\n").split()).strip()
+    if not text:
+        return []
+    parts = re.split(r"(?<=[.!؟?])\s+|[•\n]+", text)
+    result = []
+    seen = set()
+    for part in parts:
+        item = re.sub(r"^\s*(?:[-*#>]+\s*|\d+[.)]\s*)", "", part).strip()
+        item = item.strip(" \t،؛:|")
+        if len(item) < 18:
+            continue
+        if _is_dialogue_control_text(item) or _is_generated_dialogue_label(item):
+            continue
+        key = re.sub(r"[\W_]+", "", item.casefold())
+        key = key.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
+    return result
+
+
+def _build_dialogue_narrative_groups(
+    exchanges: list[dict], fallback_topic: str = "",
+) -> list[dict]:
+    """Aggregate source contributions by topic without exposing exchange records."""
+    groups = []
+    positions = {}
+    internal_topic = any(
+        marker in str(fallback_topic or "").casefold()
+        for marker in ("cyberlab", "ذاكرة", "استرجاع", "برمجة", "المشروع", "الوكيل")
+    )
+    internal_markers = (
+        "dialoguememory", "conversationmanager", "contextstore",
+        "evidence_retriever", "orchestrator", "session_state.py",
+        "لا يحتفظ dialogue", "بنية الذاكرة الداخلية",
+    )
+    for exchange in exchanges:
+        if not isinstance(exchange, dict) or _is_dialogue_control_exchange(exchange):
+            continue
+        target = " ".join(str(exchange.get("target") or "").split()).strip()
+        if (
+            not target or _is_dialogue_control_text(target)
+            or _is_generated_dialogue_label(target)
+        ):
+            target = fallback_topic or "الموضوع العام"
+        key = re.sub(r"\s+", " ", target.casefold()).strip()
+        if key not in positions:
+            positions[key] = len(groups)
+            groups.append({"topic": target, "user": [], "assistant": []})
+        group = groups[positions[key]]
+        for sentence in _dialogue_narrative_sentences(exchange.get("user")):
+            if sentence not in group["user"]:
+                group["user"].append(sentence)
+        response_status = str(exchange.get("response_status") or "").casefold()
+        response_failed = bool(exchange.get("response_failed")) or response_status in {
+            "error", "failed", "denied", "unsupported", "needs_clarification",
+        }
+        if response_failed:
+            continue
+        assistant_text = str(exchange.get("assistant") or "").strip()
+        normalized_assistant = assistant_text.casefold()
+        if any(marker in normalized_assistant for marker in (
+            "لا توجد بيانات كافية", "لا أملك سجل", "لا أملك تفاصيل",
+            "تعذر الوصول", "provider_exception", "upstream unavailable",
+        )):
+            continue
+        for sentence in _dialogue_narrative_sentences(assistant_text):
+            normalized = sentence.casefold()
+            if not internal_topic and any(marker in normalized for marker in internal_markers):
+                continue
+            if sentence not in group["assistant"]:
+                group["assistant"].append(sentence)
+    return [group for group in groups if group["user"] or group["assistant"]]
+
+
+def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
+    """Render one topic cluster as prose while preserving speaker provenance."""
+    user_items = list(group.get("user") or [])
+    assistant_items = list(group.get("assistant") or [])
+    user_limit = 10 if detailed else 4
+    assistant_limit = 8 if detailed else 3
+    paragraphs = []
+    if user_items:
+        paragraphs.append(
+            "تحددت ملامح هذا الجانب من المعلومات التي وردت في الحوار: "
+            + "؛ ".join(user_items[:user_limit]).rstrip(" .،؛") + "."
+        )
+    if assistant_items:
+        lead = (
+            "وفي سياق الشرح والمقترحات التي طُرحت أثناء النقاش، "
+            if detailed else "كما تناولت الإجابات "
+        )
+        paragraphs.append(
+            lead + "؛ ".join(assistant_items[:assistant_limit]).rstrip(" .،؛") + "."
+        )
+    return " ".join(paragraphs)
+
+
 def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
-    """Render every dialogue summary/report from one provenance-backed analysis."""
+    """Build distinct prose summary/report outputs; expose raw messages only for transcript."""
     report = analyze_session(data)
     exchanges = _dialogue_exchanges(data)
     summary_exchanges = [item for item in exchanges if not _is_dialogue_control_exchange(item)]
     dialogue = data.get("dialogue_state") or {}
     if not isinstance(dialogue, dict):
         dialogue = {}
-    # Saved-session identity and dialogue-state identity are separate scopes.
-    # Exchange provenance belongs to dialogue_state.session_id.
-    dialogue_session_id = str(dialogue.get("session_id") or data.get("session_id") or "").strip()
+    dialogue_session_id = str(
+        dialogue.get("session_id") or data.get("session_id") or ""
+    ).strip()
     dialogue_session_data = dict(data)
     dialogue_session_data["session_id"] = dialogue_session_id
     dialogue_session_data["dialogue_state"] = dict(dialogue)
@@ -3239,156 +3340,94 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     semantic_summary = summarize_dialogue_exchanges(
         summary_exchanges,
         topic="",
-        topic_fallback=str(dialogue.get("last_topic") or data.get("last_topic") or report.get("topic") or ""),
+        topic_fallback=str(
+            dialogue.get("last_topic") or data.get("last_topic")
+            or report.get("topic") or ""
+        ),
         next_step=str(dialogue.get("next_step") or data.get("next_step") or ""),
         limit=12,
         session_id=dialogue_session_id,
     )
-    topic = semantic_summary.get("topic") or "حوار افتتاحي أو إداري بلا موضوع معرف في السجل"
+    topic = semantic_summary.get("topic") or "حوار بلا موضوع محدد"
 
     if report_mode == "transcript":
         from lab_v4_dev.memory.dialogue_knowledge import _raw_exchange_archive
         _, transcript_exchanges = _raw_exchange_archive(dialogue_session_data)
-        lines = [
-            "=== نص الحوار المحفوظ حرفيًا ===",
-            f"معرّف الجلسة: {report['session_id']}",
-            f"الموضوع: {topic}",
-        ]
+        lines = ["=== السجل الخام للمحادثة ===", f"معرّف الجلسة: {report['session_id']}"]
         if not transcript_exchanges:
             lines.append("لا يحتوي سجل الجلسة على تبادلات أصلية قابلة للعرض.")
         for index, exchange in enumerate(transcript_exchanges, 1):
             lines.extend([
-                "",
-                f"[{index}] المستخدم:",
-                str(exchange.get("user") or ""),
-                f"[{index}] الوكيل:",
-                str(exchange.get("assistant") or ""),
+                "", f"[{index}] المستخدم:", str(exchange.get("user") or ""),
+                f"[{index}] الوكيل:", str(exchange.get("assistant") or ""),
             ])
         return "\n".join(lines)
 
     if report_mode == "compact":
-        return "\n".join([
-            "=== ملخص الحوار المحفوظ ===",
-            f"المعرّف: {report['session_id']}",
-            f"الموضوع: {topic}",
-            f"عدد التبادلات المكتملة: {semantic_summary['exchange_count']}",
-        ])
-
-    if report_mode == "brief":
-        brief = summarize_dialogue_exchanges(
-            summary_exchanges,
-            topic=topic,
-            next_step=semantic_summary.get("next_step", ""),
-            limit=3,
-            session_id=dialogue_session_id,
-        )
-        details = "؛ ".join(brief["insights"][:2]) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا يمكن إثباته."
-        return "\n".join([
-            "=== موجز الحوار المحفوظ ===",
-            f"الموضوع: {brief['topic'] or topic}",
-            f"الخلاصة: {details}",
-            f"نقطة التوقف: {brief['stop_point']}",
-            f"الخطوة التالية: {brief['next_step']}",
-        ])
+        return f"الموضوع: {topic}"
 
     if report_mode == "topic_summary":
         topics = semantic_summary.get("topics") or []
-        lines = [
-            "=== محاور الحوار المحفوظ ===",
-            f"الموضوع العام: {topic}",
-            "",
-            "المحاور التي نوقشت فعليًا:",
-        ]
-        lines.extend(
-            [f"- {item}" for item in topics]
-            if topics else ["- لا توجد محاور فرعية مثبتة في التبادلات الأصلية."]
+        return (
+            f"الموضوع العام: {topic}. "
+            + ("وتفرع النقاش إلى: " + "، ".join(topics) + "."
+               if topics else "لا تتوفر أدلة كافية لتحديد محاور فرعية مستقلة.")
         )
-        return "\n".join(lines)
 
     if report_mode == "progress":
-        progress_insights = semantic_summary["insights"]
-        progress_lines = [
-            "=== ملخص الحوار ونقطة التوقف ===",
-            f"الموضوع: {semantic_summary['topic'] or topic}",
-            f"التبادلات المكتملة المحفوظة: {semantic_summary['exchange_count']}",
-            "",
-            "ما ناقشناه فعليًا:",
-        ]
-        progress_lines.extend(
-            [f"- {insight}" for insight in progress_insights]
-            if progress_insights else ["- لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتلخيصه."]
-        )
-        progress_lines.extend([
-            "",
-            f"نقطة التوقف: {semantic_summary['stop_point']}",
-            f"الخطوة التالية: {semantic_summary['next_step']}",
-            "لم يتم تنفيذ أي خطوة جديدة أثناء الاستعادة.",
-        ])
-        return "\n".join(progress_lines)
+        stop_point = semantic_summary.get("stop_point") or ""
+        next_step = semantic_summary.get("next_step") or ""
+        insights = semantic_summary.get("insights") or []
+        body = " ".join(insights[:3]) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتحديد التقدم."
+        return f"تناول الحوار {topic}. {body} وانتهى عند: {stop_point}. والخطوة التالية المسجلة: {next_step}."
 
-    topics = semantic_summary.get("topics") or []
-    explicit_conclusions = [
-        *semantic_summary.get("conclusions", []),
-        *[f"قرار المستخدم: {item}" for item in semantic_summary.get("decisions", [])],
-    ]
-    content_lines = semantic_summary["insights"]
-    detailed_report = report_mode == "full"
+    groups = _build_dialogue_narrative_groups(summary_exchanges, topic)
+    if not groups:
+        return "لا يحتوي السجل المحفوظ على مضمون موضوعي كافٍ لإعداد ملخص أو تقرير موثوق."
+    all_user = [item for group in groups for item in group["user"]]
+    all_assistant = [item for group in groups for item in group["assistant"]]
+    stop_point = str(semantic_summary.get("stop_point") or "").strip()
+    next_step = str(semantic_summary.get("next_step") or "").strip()
+
+    if report_mode == "brief":
+        parts = [f"تناول الحوار {topic}."]
+        if all_user:
+            parts.append("وتركز مضمونه على " + "؛ ".join(all_user[:2]).rstrip(" .،؛") + ".")
+        if all_assistant:
+            parts.append("كما تناول الشرح " + all_assistant[0].rstrip(" .،؛") + ".")
+        return " ".join(parts)
+
+    if report_mode != "full":
+        parts = [f"دار الحوار حول {topic}."]
+        for group in groups[:3]:
+            narrative = _dialogue_group_narrative(group, detailed=False)
+            if narrative:
+                parts.append(narrative)
+        if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
+            parts.append(f"وانتهى النقاش عند {stop_point}.")
+        return "\n\n".join(parts)
+
     lines = [
-        "=== التقرير الدلالي للحوار المحفوظ ===" if detailed_report else "=== ملخص الحوار المحفوظ ===",
-        f"معرّف الجلسة: {report['session_id']}",
-        f"آخر تحديث: {report['last_updated']}",
-        f"1) الموضوع والنطاق: {topic}" if detailed_report else f"الموضوع الحالي داخل هذا الحوار: {topic}",
-        f"عدد التبادلات المكتملة المحفوظة: {semantic_summary['exchange_count']}",
-        "",
-        "2) ما نوقش فعليًا في الحوار:" if detailed_report else "ما نوقش فعليًا في الحوار:",
+        f"تقرير عن جلسة {topic}", "",
+        "نظرة عامة",
+        (
+            f"يتناول التقرير تطور النقاش حول {topic}، "
+            "ويجمع المعلومات والشرح والنتائج في سياق موضوعي واحد، "
+            "بدون إعادة عرض الرسائل أو ترتيبها كتبادلات منفصلة."
+        ),
     ]
-    lines.extend([f"- {item}" for item in content_lines] if content_lines else [
-        "- لا توجد تبادلات مكتملة ذات مضمون قابل للتلخيص في البيانات المحفوظة."
-    ])
-    lines.extend([
-        "",
-        "3) الموضوعات المثبتة في تحليل الأدلة:" if detailed_report else "الموضوعات المثبتة في تحليل الأدلة:",
-    ])
-    lines.extend([f"- {item}" for item in topics] if topics else [
-        "- لا توجد موضوعات فرعية محددة في الأدلة المحفوظة."
-    ])
-    lines.extend([
-        "",
-        "4) الخلاصات والقرارات المستخرجة من الأدلة:" if detailed_report else "الخلاصات والقرارات المستخرجة من الأدلة:",
-    ])
-    lines.extend([f"- {item}" for item in explicit_conclusions] if explicit_conclusions else [
-        "- لا توجد خلاصات أو قرارات موضوعية منفصلة مثبتة في الأدلة."
-    ])
-    lines.extend([
-        "",
-        "5) نقطة التوقف:" if detailed_report else "نقطة التوقف:",
-        semantic_summary["stop_point"],
-        "",
-        "6) الخطوة التالية:" if detailed_report else "الخطوة التالية المقترحة:",
-        semantic_summary["next_step"],
-        "",
-        "حدود الاستعادة: هذا ملخص للسجل المحدد فقط؛ لم تُدمج معه الجلسة الحية أو جلسة العمل. لم يُنشأ أي رد جديد.",
-    ])
-    if detailed_report:
-        lines.extend(["", "ملحق الأدلة الأصلية المرتبة زمنيًا:"])
-        for evidence in semantic_summary.get("evidence_timeline", []):
-            exchange_index = evidence.get("exchange_index") or "?"
-            lines.append(f"[التبادل {exchange_index}] مساهمة المستخدم:")
-            lines.append(f"[التبادل {exchange_index}] معلومات المستخدم:")
-            user_items = evidence.get("user_information") or []
-            lines.extend([f"- {item}" for item in user_items] if user_items else [
-                "- لا توجد معلومة مستقلة مستخرجة من المستخدم في هذا التبادل."
-            ])
-            lines.append(f"[التبادل {exchange_index}] مساهمات الوكيل واقتراحاته:")
-            lines.append(f"[التبادل {exchange_index}] رد الوكيل:")
-            assistant_items = evidence.get("assistant_contributions") or []
-            lines.extend([f"- {item}" for item in assistant_items] if assistant_items else [
-                "- لا توجد مساهمة موضوعية إضافية مستخرجة من رد الوكيل."
-            ])
-        from lab_v4_dev.memory.dialogue_knowledge import format_dialogue_analysis_report
-        lines.extend(["", format_dialogue_analysis_report(dialogue_session_data)])
+    for index, group in enumerate(groups, 1):
+        narrative = _dialogue_group_narrative(group, detailed=True)
+        if narrative:
+            lines.extend(["", group["topic"] or f"المحور {index}", narrative])
+    if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
+        lines.extend(["", "نقطة التوقف", f"انتهى النقاش عند {stop_point}."])
+    if next_step and next_step not in {
+        "اختيار موضوع واضح للبدء؛ السجل لا يثبت وجود نقاش موضوعي سابق.",
+        "استكمال الحوار بعد تحديد الموضوع الذي يراد متابعته.",
+    }:
+        lines.extend(["", "ما بقي مفتوحًا", next_step])
     return "\n".join(lines)
-
 
 
 def build_session_restore_summary(data: dict | None = None, *, report_mode: str = "standard") -> str:

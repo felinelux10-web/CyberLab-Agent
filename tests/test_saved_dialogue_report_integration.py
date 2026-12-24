@@ -110,14 +110,50 @@ def test_full_saved_dialogue_report_uses_original_exchanges_and_exact_session_sc
         "report-exchange-1", "report-exchange-2", "report-exchange-3",
         "report-exchange-4", "report-exchange-5",
     ]
-    assert "معلومات المستخدم المستخرجة" in result["text"]
-    assert "مساهمات الوكيل واقتراحاته" in result["text"]
+    assert "معلومات المستخدم المستخرجة" not in result["text"]
+    assert "مساهمات الوكيل واقتراحاته" not in result["text"]
+    assert "[التبادل" not in result["text"]
+    assert "المستخدم:" not in result["text"]
+    assert "الوكيل:" not in result["text"]
     assert "إطارًا خشبيًا" in result["text"]
     assert "3 سم" in result["text"]
     assert "مفك براغ" in result["text"]
     assert "طبقة حماية شفافة" in result["text"]
     assert result["provider_synthesis_attempted"] is False
 
+
+
+
+def test_brief_summary_and_detailed_report_are_distinct_narratives():
+    session = _report_session()
+    brief = session_state.build_session_restore_summary(session, report_mode="brief")
+    summary = session_state.build_session_restore_summary(session, report_mode="summary")
+    report = session_state.build_session_restore_summary(session, report_mode="full")
+
+    assert len(brief) < len(summary) < len(report)
+    assert "لوحة جبسية بارزة" in brief
+    assert "إطارًا خشبيًا" in brief
+    assert "طبقة حماية شفافة" not in brief
+    assert "مفك براغ" in summary
+    assert "طبقة حماية شفافة" not in summary
+    assert "طبقة حماية شفافة" in report
+    assert "الذهبي" in report
+    assert "معلومات المستخدم المستخرجة" not in report
+    assert "مساهمات الوكيل واقتراحاته" not in report
+    assert "[التبادل" not in report
+    assert "المستخدم:" not in report
+    assert "الوكيل:" not in report
+
+
+def test_raw_transcript_is_the_only_mode_that_renders_original_turn_labels():
+    session = _report_session()
+    transcript = session_state.build_session_restore_summary(
+        session, report_mode="transcript"
+    )
+    assert "السجل الخام" in transcript
+    assert "[1] المستخدم:" in transcript
+    assert "[1] الوكيل:" in transcript
+    assert "أستخدم إطارًا خشبيًا قديمًا لصنع اللوحة." in transcript
 
 def test_user_requests_are_not_misreported_as_user_facts_and_report_sources_are_visible():
     session_id = "dialogue-request-fact-separation"
@@ -206,7 +242,7 @@ def test_saved_report_accepts_nested_dialogue_id_only_with_consistent_provenance
     ]
     assert "3 سم" in result["text"]
     assert "مفك براغ" in result["text"]
-    assert "معرّف الجلسة: live-dialogue-72" in result["text"]
+    assert "معرّف الجلسة: live-dialogue-72" not in result["text"]
     assert result["provider_synthesis_attempted"] is False
 
 def test_full_saved_report_merges_sqlite_history_beyond_bounded_checkpoint(monkeypatch):
@@ -294,8 +330,10 @@ def test_full_saved_report_merges_sqlite_history_beyond_bounded_checkpoint(monke
     assert new_exchange_id in result["evidence_exchange_ids"]
     assert failed_exchange_id in result["evidence_exchange_ids"]
     assert "ورق صنفرة ناعمًا" in result["text"]
-    assert "عدد التبادلات الأصلية: 7" in result["text"]
-    assert "التبادلات التي تعذر إكمال الرد عليها: 1" in result["text"]
+    assert "عدد التبادلات الأصلية:" not in result["text"]
+    assert "التبادلات التي تعذر إكمال الرد عليها:" not in result["text"]
+    assert "هل يمكنك تأكيد نوع الورنيش؟" in result["text"]
+    assert "[التبادل" not in result["text"]
 
     transcript_decision = RouteDecision(
         route="L-SESSION",
