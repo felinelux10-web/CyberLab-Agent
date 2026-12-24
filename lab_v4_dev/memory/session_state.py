@@ -3267,7 +3267,7 @@ def _is_dialogue_question_or_request(value: str) -> bool:
 
 def _build_dialogue_narrative_groups(
     exchanges: list[dict], fallback_topic: str = "",
-    insight_records: list[dict] | None = None,
+    insight_records: list[dict] | None = None, session_id: str = "",
 ) -> list[dict]:
     """Aggregate user facts and concise, source-linked insights by topic."""
     groups = []
@@ -3284,7 +3284,7 @@ def _build_dialogue_narrative_groups(
         if exchange_id and content:
             insights_by_exchange.setdefault(exchange_id, []).append(content)
 
-    for exchange in exchanges:
+    for exchange_position, exchange in enumerate(exchanges, 1):
         if not isinstance(exchange, dict) or _is_dialogue_control_exchange(exchange):
             continue
         target = " ".join(str(exchange.get("target") or "").split()).strip()
@@ -3306,7 +3306,10 @@ def _build_dialogue_narrative_groups(
             if sentence not in group["user"]:
                 group["user"].append(sentence)
 
-        exchange_id = str(exchange.get("exchange_id") or "").strip()
+        exchange_id = str(
+            exchange.get("exchange_id")
+            or f"{session_id or exchange.get('session_id') or 'dialogue'}:{exchange_position}"
+        ).strip()
         linked_insights = insights_by_exchange.get(exchange_id, [])
         if linked_insights:
             for insight in linked_insights:
@@ -3458,7 +3461,9 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         ])
 
     groups = _build_dialogue_narrative_groups(
-        summary_exchanges, topic, semantic_summary.get("paired_insight_records") or []
+        summary_exchanges, topic,
+        semantic_summary.get("paired_insight_records") or [],
+        session_id=dialogue_session_id,
     )
     if not groups:
         metadata_topic = str(
