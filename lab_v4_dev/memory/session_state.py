@@ -3069,9 +3069,10 @@ def summarize_dialogue_exchanges(
     provided_topic = " ".join(str(topic or "").split()).strip()
     if _is_dialogue_control_text(provided_topic) or _is_generated_dialogue_label(provided_topic):
         provided_topic = ""
+    # Prefer the opening substantive topic; the final turn is often a detail.
     evidence_topic = next((
         " ".join(str(value or "").split()).strip()
-        for value in reversed(analysis.get("topics", []))
+        for value in analysis.get("topics", [])
         if str(value or "").strip()
         and not _is_dialogue_control_text(value)
         and not _is_generated_dialogue_label(value)
@@ -3240,7 +3241,15 @@ def _dialogue_narrative_sentences(value: object) -> list[str]:
             continue
         if _is_dialogue_control_text(item) or _is_generated_dialogue_label(item):
             continue
-        key = re.sub(r"[\W_]+", "", item.casefold())
+        normalized_item = item.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+        if any(marker in normalized_item for marker in (
+            "مساهمة الرد في التبادل", "انتهى التبادل بسؤال متابعة",
+            "سؤال المتابعة:", "الموضوع الذي امكن استعادته هو",
+            "لا توجد تفاصيل كافية عن اخر نقطة",
+            "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+        )):
+            continue
+        key = re.sub(r"[\\W_]+", "", item.casefold())
         key = key.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
         if not key or key in seen:
             continue
@@ -3354,6 +3363,14 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
     signatures = []
     for value in candidates:
         text = " ".join(str(value or "").split()).strip(" ؛،.")
+        normalized_source = text.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+        if any(marker in normalized_source for marker in (
+            "مساهمة الرد في التبادل", "انتهى التبادل بسؤال متابعة",
+            "سؤال المتابعة:", "الموضوع الذي امكن استعادته هو",
+            "لا توجد تفاصيل كافية عن اخر نقطة",
+            "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+        )):
+            continue
         if len(text) < 18 or _is_dialogue_control_text(text) or _is_generated_dialogue_label(text):
             continue
         normalized = re.sub(r"[\\W_]+", "", text.casefold())
