@@ -3414,11 +3414,17 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
 
     if report_mode == "topic_summary":
         topics = semantic_summary.get("topics") or []
-        return (
-            f"الموضوع العام: {topic}. "
-            + ("وتفرع النقاش إلى: " + "، ".join(topics) + "."
-               if topics else "لا تتوفر أدلة كافية لتحديد محاور فرعية مستقلة.")
+        lines = [
+            "=== محاور الحوار المحفوظ ===",
+            f"الموضوع العام: {topic}",
+            "",
+            "المحاور التي نوقشت فعليًا:",
+        ]
+        lines.extend(
+            [f"- {item}" for item in topics]
+            if topics else ["- لا توجد محاور فرعية مثبتة في السجل."]
         )
+        return "\n".join(lines)
 
     if report_mode == "progress":
         stop_point = semantic_summary.get("stop_point") or ""
