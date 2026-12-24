@@ -3344,30 +3344,38 @@ def _build_dialogue_narrative_groups(
 
 
 def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
-    """Render one topic cluster as prose while preserving speaker provenance."""
-    user_items = list(group.get("user") or [])
-    assistant_items = list(group.get("assistant") or [])
-    insight_items = list(group.get("insights") or [])
-    user_limit = 24 if detailed else 4
-    assistant_limit = 8 if detailed else 3
-    insight_limit = 8 if detailed else 3
-    paragraphs = []
-    if user_items:
-        paragraphs.append(
-            "وتشمل المعطيات التي تناولها هذا المحور: "
-            + "؛ ".join(user_items[:user_limit]).rstrip(" .،؛") + "."
-        )
-    if assistant_items:
-        paragraphs.append(
-            "كما تناولت الإجابات: "
-            + "؛ ".join(assistant_items[:assistant_limit]).rstrip(" .،؛") + "."
-        )
-    if insight_items:
-        paragraphs.append(
-            "ومن أبرز الخلاصات التي ظهرت في هذا المحور: "
-            + "؛ ".join(insight_items[:insight_limit]).rstrip(" .،؛") + "."
-        )
-    return " ".join(paragraphs)
+    """Render a topic cluster as concise, non-repeating editorial prose."""
+    candidates = [
+        *list(group.get("insights") or []),
+        *list(group.get("user") or []),
+        *list(group.get("assistant") or []),
+    ]
+    selected = []
+    signatures = []
+    for value in candidates:
+        text = " ".join(str(value or "").split()).strip(" ؛،.")
+        if len(text) < 18 or _is_dialogue_control_text(text) or _is_generated_dialogue_label(text):
+            continue
+        normalized = re.sub(r"[\\W_]+", "", text.casefold())
+        normalized = normalized.translate(str.maketrans({"أ":"ا","إ":"ا","آ":"ا","ى":"ي"}))
+        if not normalized:
+            continue
+        if any(
+            normalized == previous
+            or SequenceMatcher(None, normalized, previous).ratio() >= 0.88
+            for previous in signatures
+        ):
+            continue
+        signatures.append(normalized)
+        selected.append(text)
+        if len(selected) >= (12 if detailed else 4):
+            break
+    if not selected:
+        return ""
+    return " ".join(
+        item.rstrip(" .،؛") + ("." if not item.endswith(("؟", "!", ".")) else "")
+        for item in selected
+    )
 
 
 def _clean_dialogue_stop_point(value: object, topic: str = "") -> str:
@@ -3504,22 +3512,21 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
 
     if report_mode != "full":
         lines = [
-            "=== ملخص الحوار المحفوظ ===",
-            f"الموضوع الحالي داخل هذا الحوار: {topic}",
+            f"# ملخص الجلسة: {topic}",
             "",
             "ما نوقش فعليًا في الحوار:",
         ]
         for group in groups[:3]:
             narrative = _dialogue_group_narrative(group, detailed=False)
             if narrative:
-                lines.extend(["", narrative])
+                lines.extend(["", f"## {group['topic']}", narrative])
         if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
             lines.extend(["", f"نقطة التوقف: {stop_point}"])
         return "\n".join(lines)
 
     lines = [
-        f"تقرير عن جلسة {topic}", "",
-        "نظرة عامة",
+        f"# تقرير الجلسة: {topic}", "",
+        "## نظرة عامة",
         (
             f"يتتبع التقرير تطور النقاش حول {topic}، "
             "ويعرض محاوره ومعلوماته التطبيقية والتوضيحات والنتائج التي يدعمها السجل."
@@ -3528,7 +3535,7 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     for index, group in enumerate(groups, 1):
         narrative = _dialogue_group_narrative(group, detailed=True)
         if narrative:
-            lines.extend(["", group["topic"] or f"المحور {index}", narrative])
+            lines.extend(["", f"## {group['topic'] or f'المحور {index}'}", narrative])
     failed_questions = []
     for archive_name in ("failed_transcript_archive", "failed_exchange_archive"):
         archive = dialogue.get(archive_name)
