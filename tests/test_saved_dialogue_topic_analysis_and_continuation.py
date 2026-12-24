@@ -506,7 +506,7 @@ def test_saved_dialogue_summary_prefers_latest_substantive_archive_topic_over_st
 
     summary = session_state._build_dialogue_session_summary(data, "summary")
 
-    assert "دار الحوار حول الفن التجريدي والنقش البارز" in summary
+    assert "الموضوع الحالي داخل هذا الحوار: الفن التجريدي والنقش البارز" in summary
     assert "انتهى النقاش عند" in summary
     assert "التكوين والسطح والفراغ" in summary
 
