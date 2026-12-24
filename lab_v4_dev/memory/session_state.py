@@ -3404,6 +3404,12 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
 def _clean_dialogue_stop_point(value: object, topic: str = "") -> str:
     """Keep the stop point meaningful without exposing speaker-labelled source text."""
     text = " ".join(str(value or "").split()).strip()
+    normalized = text.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    if any(marker in normalized for marker in (
+        "استجاب الرد للطلب", "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+        "انتهى التبادل بسؤال متابعة", "سؤال المتابعة:",
+    )):
+        return ""
     if "صرّح بها المستخدم" in text or "صرح بها المستخدم" in text:
         return f"انتهى النقاش عند استكمال التفاصيل المتعلقة بـ {topic}." if topic else "انتهى النقاش عند آخر معلومة موضوعية موثقة."
     if "آخر توضيح موضوعي محفوظ من الوكيل" in text or text.startswith("آخر توضيح موضوعي:"):
@@ -3524,6 +3530,12 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         semantic_summary.get("stop_point"), topic
     )
     next_step = str(semantic_summary.get("next_step") or "").strip()
+    normalized_next_step = next_step.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    if any(marker in normalized_next_step for marker in (
+        "ما الجانب الذي تريد متابعته", "ما الذي تريد متابعته",
+        "ما الموضوع الذي تريد متابعته", "كيف يمكنني مساعدتك في هذا الموضوع",
+    )):
+        next_step = ""
 
     if report_mode == "brief":
         parts = [f"تناول الحوار {topic}."]
