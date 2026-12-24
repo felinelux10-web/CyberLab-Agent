@@ -3210,6 +3210,10 @@ def summarize_dialogue_exchanges(
         "topics": topics,
         "insights": insights,
         "paired_insights": paired_insights,
+        "paired_insight_records": [
+            item for item in analysis.get("exchange_insights", [])
+            if isinstance(item, dict) and str(item.get("content") or "").strip()
+        ],
         "stop_point": stop_point,
         "next_step": next_step,
         "conclusions": attributed(analysis.get("conclusions", [])),
@@ -3263,11 +3267,23 @@ def _is_dialogue_question_or_request(value: str) -> bool:
 
 def _build_dialogue_narrative_groups(
     exchanges: list[dict], fallback_topic: str = "",
-    insights: list[str] | None = None,
+    insight_records: list[dict] | None = None,
 ) -> list[dict]:
-    """Aggregate user-provided facts and synthesized assistant insights by topic."""
+    """Aggregate user facts and concise, source-linked insights by topic."""
     groups = []
     positions = {}
+    insights_by_exchange = {}
+    for record in insight_records or []:
+        if not isinstance(record, dict):
+            continue
+        exchange_id = str(record.get("source_exchange_id") or "").strip()
+        content = " ".join(str(record.get("content") or "").split()).strip()
+        content = re.sub(
+            r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", content
+        ).strip()
+        if exchange_id and content:
+            insights_by_exchange.setdefault(exchange_id, []).append(content)
+
     for exchange in exchanges:
         if not isinstance(exchange, dict) or _is_dialogue_control_exchange(exchange):
             continue
@@ -3280,7 +3296,9 @@ def _build_dialogue_narrative_groups(
         key = re.sub(r"\s+", " ", target.casefold()).strip()
         if key not in positions:
             positions[key] = len(groups)
-            groups.append({"topic": target, "user": [], "assistant": []})
+            groups.append({
+                "topic": target, "user": [], "assistant": [], "insights": [],
+            })
         group = groups[positions[key]]
         for sentence in _dialogue_narrative_sentences(exchange.get("user")):
             if _is_dialogue_question_or_request(sentence):
@@ -3288,29 +3306,49 @@ def _build_dialogue_narrative_groups(
             if sentence not in group["user"]:
                 group["user"].append(sentence)
 
-    if insights:
-        for insight in insights:
-            insight = " ".join(str(insight or "").split()).strip()
-            if not insight:
-                continue
-            target_group = next(
-                (
-                    group for group in groups
-                    if group["topic"] and group["topic"].casefold() in insight.casefold()
-                ),
-                groups[0] if groups else None,
-            )
-            if target_group is not None and insight not in target_group["assistant"]:
-                target_group["assistant"].append(insight)
-    return [group for group in groups if group["user"] or group["assistant"]]
+        exchange_id = str(exchange.get("exchange_id") or "").strip()
+        linked_insights = insights_by_exchange.get(exchange_id, [])
+        if linked_insights:
+            for insight in linked_insights:
+                if insight not in group["insights"]:
+                    group["insights"].append(insight)
+            continue
+
+        # When no paired semantic insight exists, retain only a short assistant
+        # contribution. Long responses are not replayed; they require synthesis.
+        response_status = str(exchange.get("response_status") or "").casefold()
+        if (
+            exchange.get("response_failed")
+            or response_status in {"error", "failed", "denied", "unsupported", "needs_clarification"}
+        ):
+            continue
+        assistant_text = " ".join(str(exchange.get("assistant") or "").split()).strip()
+        if not assistant_text or len(assistant_text) > 180:
+            continue
+        if any(marker in assistant_text.casefold() for marker in (
+            "لا توجد بيانات كافية", "لا أملك سجل", "لا أملك تفاصيل",
+            "تعذر الوصول", "provider_exception", "upstream unavailable",
+            "هذه معلومة ذكرتها عن", "يمكن التفكير في هذه الخطوة",
+        )):
+            continue
+        for sentence in _dialogue_narrative_sentences(assistant_text):
+            if sentence not in group["assistant"]:
+                group["assistant"].append(sentence)
+
+    return [
+        group for group in groups
+        if group["user"] or group["assistant"] or group["insights"]
+    ]
 
 
 def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
     """Render one topic cluster as prose while preserving speaker provenance."""
     user_items = list(group.get("user") or [])
     assistant_items = list(group.get("assistant") or [])
+    insight_items = list(group.get("insights") or [])
     user_limit = 24 if detailed else 4
     assistant_limit = 8 if detailed else 3
+    insight_limit = 8 if detailed else 3
     paragraphs = []
     if user_items:
         paragraphs.append(
@@ -3318,12 +3356,14 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
             + "؛ ".join(user_items[:user_limit]).rstrip(" .،؛") + "."
         )
     if assistant_items:
-        lead = (
-            "ومن أبرز الخلاصات التي ظهرت في هذا المحور: "
-            if detailed else "ومن أبرز ما برز في النقاش "
-        )
         paragraphs.append(
-            lead + "؛ ".join(assistant_items[:assistant_limit]).rstrip(" .،؛") + "."
+            "كما تناولت الإجابات: "
+            + "؛ ".join(assistant_items[:assistant_limit]).rstrip(" .،؛") + "."
+        )
+    if insight_items:
+        paragraphs.append(
+            "ومن أبرز الخلاصات التي ظهرت في هذا المحور: "
+            + "؛ ".join(insight_items[:insight_limit]).rstrip(" .،؛") + "."
         )
     return " ".join(paragraphs)
 
@@ -3397,7 +3437,7 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         ])
 
     groups = _build_dialogue_narrative_groups(
-        summary_exchanges, topic, semantic_summary.get("paired_insights") or []
+        summary_exchanges, topic, semantic_summary.get("paired_insight_records") or []
     )
     if not groups:
         metadata_topic = str(
@@ -3419,7 +3459,10 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             )
         return "لا يحتوي السجل المحفوظ على مضمون موضوعي كافٍ لإعداد ملخص أو تقرير موثوق."
     all_user = [item for group in groups for item in group["user"]]
-    all_assistant = [item for group in groups for item in group["assistant"]]
+    all_assistant = [
+        item for group in groups
+        for item in [*group["assistant"], *group["insights"]]
+    ]
     stop_point = str(semantic_summary.get("stop_point") or "").strip()
     next_step = str(semantic_summary.get("next_step") or "").strip()
 
