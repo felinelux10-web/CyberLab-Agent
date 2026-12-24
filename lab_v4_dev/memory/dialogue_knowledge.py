@@ -785,7 +785,10 @@ def _exchange_summary_insight(
     return {
         "content": content,
         "topic": topic or None,
-        "source_exchange_id": str(exchange.get("exchange_id") or ""),
+        "source_exchange_id": str(
+            exchange.get("exchange_id")
+            or f"{exchange.get('session_id') or 'dialogue'}:{int(exchange_index or 0)}"
+        ),
         "source_exchange_index": exchange_index,
         "source": "assistant_response_with_exchange_context",
         "speaker_sources": ["user", "assistant"] if is_question_or_request else ["assistant"],

@@ -3368,6 +3368,19 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
     return " ".join(paragraphs)
 
 
+def _clean_dialogue_stop_point(value: object, topic: str = "") -> str:
+    """Keep the stop point meaningful without exposing speaker-labelled source text."""
+    text = " ".join(str(value or "").split()).strip()
+    if "صرّح بها المستخدم" in text or "صرح بها المستخدم" in text:
+        return f"انتهى النقاش عند استكمال التفاصيل المتعلقة بـ {topic}." if topic else "انتهى النقاش عند آخر معلومة موضوعية موثقة."
+    text = re.sub(r"آخر توضيح موضوعي محفوظ من الوكيل:", "آخر توضيح موضوعي:", text)
+    text = re.sub(r"\b(?:المستخدم|الوكيل)\s*:", "", text)
+    text = re.sub(
+        r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", text
+    )
+    return " ".join(text.split()).strip()
+
+
 def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     """Build distinct prose summary/report outputs; expose raw messages only for transcript."""
     report = analyze_session(data)
@@ -3427,7 +3440,9 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         return "\n".join(lines)
 
     if report_mode == "progress":
-        stop_point = semantic_summary.get("stop_point") or ""
+        stop_point = _clean_dialogue_stop_point(
+            semantic_summary.get("stop_point"), topic
+        )
         next_step = semantic_summary.get("next_step") or ""
         insights = semantic_summary.get("insights") or []
         body = " ".join(insights) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتحديد التقدم."
@@ -3469,7 +3484,9 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         item for group in groups
         for item in [*group["assistant"], *group["insights"]]
     ]
-    stop_point = str(semantic_summary.get("stop_point") or "").strip()
+    stop_point = _clean_dialogue_stop_point(
+        semantic_summary.get("stop_point"), topic
+    )
     next_step = str(semantic_summary.get("next_step") or "").strip()
 
     if report_mode == "brief":
@@ -3492,9 +3509,6 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             if narrative:
                 lines.extend(["", narrative])
         if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
-            stop_point = re.sub(
-                r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", stop_point
-            ).strip()
             lines.extend(["", f"نقطة التوقف: {stop_point}"])
         return "\n".join(lines)
 
@@ -3538,9 +3552,6 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             + "؛ ".join(failed_questions[:5]).rstrip(" .،؛") + ".",
         ])
     if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
-        stop_point = re.sub(
-            r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", stop_point
-        ).strip()
         lines.extend(["", "نقطة التوقف", f"انتهى النقاش عند {stop_point}."])
     if next_step and next_step not in {
         "اختيار موضوع واضح للبدء؛ السجل لا يثبت وجود نقاش موضوعي سابق.",
