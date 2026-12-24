@@ -1341,25 +1341,6 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     if merged_paragraphs:
                         summary = "\n\n".join(merged_paragraphs)
                         provider_synthesis_used = True
-                # Provider output is untrusted presentation. Reject
-                # role-labelled dialogue dumps even if the model ignored
-                # the summary/report contract; the grounded local report
-                # remains the deterministic fallback.
-                if synthesized_text and _re_module.search(
-                    r"(?m)^\s*(?:[-*]\s*)?(?:المستخدم|الوكيل|رسالة المستخدم|رد الوكيل)\s*:",
-                    synthesized_text,
-                ):
-                    synthesized_text = ""
-                    provider_synthesis_used = False
-                    provider_synthesis_rejection_reason = "dialogue_dump_rejected"
-                if synthesized_text:
-                    # Exchange references validate provenance internally;
-                    # they are not part of a natural-language summary/report.
-                    synthesized_text = _re_module.sub(
-                        r"\[\s*تبادل محفوظ\s+\d+\s*\]\s*", "",
-                        synthesized_text,
-                    )
-                    summary = _re_module.sub(r"\n{3,}", "\n\n", synthesized_text).strip()
 
         if is_saved_dialogue and report_mode == "transcript":
             transcript_lines = [
