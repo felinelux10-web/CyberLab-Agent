@@ -775,6 +775,10 @@ def test_numbered_saved_dialogue_summary_uses_only_selected_records_for_provider
     assert "الفن التجريدي" not in observed[0][0]
     assert "تؤثر العلاقة بين الألوان" not in observed[0][0]
     assert result["provider_synthesis_used"] is True
+    assert "لا تكرر الفكرة نفسها" in observed[0][0]
+    assert "ستُحذف قبل العرض" in observed[0][0]
+    assert "لا تعرض الرسائل الأصلية" in observed[0][0]
+    assert result["output_kind"] == "summary"
     assert result["evidence_exchange_ids"] == ["python-saved-2:1"]
     assert not restore_calls
 
@@ -1266,11 +1270,11 @@ def test_saved_dialogue_report_uses_full_transcript_not_only_live_window(monkeyp
     def fake_gateway(prompt, **kwargs):
         observed.append(prompt)
         import re
-        first_ref = re.search(r"\\[تبادل محفوظ (\\d+)\\]", prompt)
+        first_ref = re.search(r"\[تبادل محفوظ (\d+)\]", prompt)
         citation = first_ref.group(0) if first_ref else "[تبادل محفوظ 1]"
         return {
             "status": "success",
-            "text": f"## محور النقاش\\nتناول السجل التفاصيل المتتابعة للموضوع. {citation}",
+            "text": f"## محور النقاش\nتناول السجل التفاصيل المتتابعة للموضوع. {citation}",
         }
 
     monkeypatch.setattr("lab_v4_dev.llm.gateway.ask", fake_gateway)
