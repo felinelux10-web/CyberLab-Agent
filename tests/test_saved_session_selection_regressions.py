@@ -49,6 +49,19 @@ def test_session_selector_keeps_explicit_number_and_saved_session_list():
     assert session_selector("استرجع سياق حوار الجلسة المحفوظة")["kind"] == "list"
 
 
+def test_saved_session_topic_question_accepts_common_arabic_typing_errors():
+    request = "ماهي المواضيع ااتي ناقشناها في الحلسة رقم 70"
+    selected = session_selector(request)
+    contract = session_route_contract(request)
+
+    assert selected["kind"] == "number"
+    assert selected["number"] == 70
+    assert selected["report_mode"] == "topic_summary"
+    assert contract["kind"] == "number"
+    assert contract["number"] == 70
+    assert contract["report_mode"] == "topic_summary"
+
+
 def test_session_selector_extracts_numbers_after_saved_session_descriptors():
     cases = (
         ("اكتب ملخص الجلسة المحفوظة رقم 30", 30, "summary"),
