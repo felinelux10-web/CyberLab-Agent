@@ -3376,7 +3376,8 @@ def _clean_dialogue_stop_point(value: object, topic: str = "") -> str:
     text = " ".join(str(value or "").split()).strip()
     if "صرّح بها المستخدم" in text or "صرح بها المستخدم" in text:
         return f"انتهى النقاش عند استكمال التفاصيل المتعلقة بـ {topic}." if topic else "انتهى النقاش عند آخر معلومة موضوعية موثقة."
-    text = re.sub(r"آخر توضيح موضوعي محفوظ من الوكيل:", "آخر توضيح موضوعي:", text)
+    if "آخر توضيح موضوعي محفوظ من الوكيل" in text or text.startswith("آخر توضيح موضوعي:"):
+        return f"انتهى النقاش عند توضيح النقطة الأساسية في موضوع {topic}." if topic else "انتهى النقاش عند آخر توضيح موضوعي موثق."
     text = re.sub(r"\b(?:المستخدم|الوكيل)\s*:", "", text)
     text = re.sub(
         r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", text
