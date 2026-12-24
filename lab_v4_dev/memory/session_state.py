@@ -3524,13 +3524,17 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             ).casefold() not in {"error", "failed", "denied", "unsupported"}:
                 continue
             for sentence in _dialogue_narrative_sentences(item.get("user")):
-                if sentence not in failed_questions:
-                    failed_questions.append(sentence)
+                label = re.sub(
+                    r"^(?:هل يمكنك|هل تستطيع|هل|ماذا|ما|كيف|لماذا|اين|أين|كم|متى)\\s*",
+                    "", sentence,
+                ).strip(" \\t،؛:؟?!.")
+                if label and label not in failed_questions:
+                    failed_questions.append(label)
     if failed_questions:
         lines.extend([
             "",
             "مسائل لم تكتمل معالجتها",
-            "بقيت بعض المسائل دون إجابة مكتملة، ومن بينها: "
+            "بقيت مسائل دون إجابة مكتملة، أبرزها: "
             + "؛ ".join(failed_questions[:5]).rstrip(" .،؛") + ".",
         ])
     if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
