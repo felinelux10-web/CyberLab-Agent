@@ -1198,12 +1198,12 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             current_size = 0
             for line in source_lines:
                 if current_batch and current_size + len(line) > 12000:
-                    synthesis_batches.append("\\n\\n".join(current_batch))
+                    synthesis_batches.append("\n\n".join(current_batch))
                     current_batch, current_size = [], 0
                 current_batch.append(line)
                 current_size += len(line)
             if current_batch:
-                synthesis_batches.append("\\n\\n".join(current_batch))
+                synthesis_batches.append("\n\n".join(current_batch))
             included_exchange_numbers = {
                 int(value)
                 for value in _re_module.findall(r"\[تبادل محفوظ\s+(\d+)\]", source_text)
