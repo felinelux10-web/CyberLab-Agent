@@ -23,7 +23,7 @@ def _saved_session_decision(selector, *, intent=Intent.SESSION_RESTORE, session_
     if kind == "number":
         number = int(selector["number"])
         output_kind = selector.get("output_kind") or (
-            "summary" if report_mode in {"full", "recall", "progress", "topic_summary", "transcript"}
+            "summary" if report_mode in {"full", "summary", "brief", "recall", "progress", "topic_summary", "transcript"}
             else "none"
         )
         return RouteDecision(
@@ -51,8 +51,8 @@ def test_session_selector_keeps_explicit_number_and_saved_session_list():
 
 def test_session_selector_extracts_numbers_after_saved_session_descriptors():
     cases = (
-        ("اكتب ملخص الجلسة المحفوظة رقم 30", 30, "full"),
-        ("اعرض ملخص الجلسة المحفوظة رقم 1", 1, "full"),
+        ("اكتب ملخص الجلسة المحفوظة رقم 30", 30, "summary"),
+        ("اعرض ملخص الجلسة المحفوظة رقم 1", 1, "summary"),
         ("اكتب تقرير الجلسة المحفوظة رقم 22", 22, "full"),
         ("استرجع جلسة العمل المحفوظة رقم 3", 3, "standard"),
     )
@@ -281,7 +281,7 @@ def test_session_selector_routes_saved_session_summary_wording_to_summary_report
     ):
         selected = session_selector(request)
         assert selected["kind"] in {"list", "latest"}, (request, selected)
-        assert selected["report_mode"] in {"summaries", "full"}, (request, selected)
+        assert selected["report_mode"] in {"summaries", "summary"}, (request, selected)
 
 
 def test_explicit_previous_session_request_reaches_orchestrator(monkeypatch):
@@ -659,7 +659,7 @@ def test_numbered_saved_session_summary_is_read_only_and_reports_the_selected_re
 
     request = "اكتب ملخص الجلسة المحفوظة رقم 2"
     selected = session_selector(request)
-    assert selected == {"kind": "number", "number": 2, "report_mode": "full"}
+    assert selected == {"kind": "number", "number": 2, "report_mode": "summary"}
 
     decision = RouteDecision(
         route="L-SESSION",
@@ -824,7 +824,7 @@ def test_explicit_session_number_never_falls_back_to_current_when_identity_misma
             "session_selector": {
                 "kind": "number",
                 "number": 1,
-                "report_mode": "full",
+                "report_mode": "summary",
             },
         },
         route_decision=_saved_session_decision({"kind": "number", "number": 1}, session_id="saved-session-1"),
