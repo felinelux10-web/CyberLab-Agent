@@ -3245,21 +3245,28 @@ def _dialogue_narrative_sentences(value: object) -> list[str]:
     return result
 
 
+def _is_dialogue_question_or_request(value: str) -> bool:
+    """Keep raw questions/commands out of prose summaries; their answer or topic carries meaning."""
+    text = " ".join(str(value or "").split()).strip().casefold()
+    text = text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    return bool(
+        text.endswith(("؟", "?"))
+        or re.match(
+            r"^(?:ماذا|هل|كيف|لماذا|اين|كم|متى|من)\b|"
+            r"^ما\s+(?:الفرق|هو|هي|معنى|سبب|الذي|علاقه|علاقة)\b|"
+            r"^(?:اشرح لي|وضح لي|حدثني عن|قارن بين|اريد ان اعرف|اريد معرفة)\b",
+            text,
+        )
+    )
+
+
 def _build_dialogue_narrative_groups(
     exchanges: list[dict], fallback_topic: str = "",
+    insights: list[str] | None = None,
 ) -> list[dict]:
-    """Aggregate source contributions by topic without exposing exchange records."""
+    """Aggregate user-provided facts and synthesized assistant insights by topic."""
     groups = []
     positions = {}
-    internal_topic = any(
-        marker in str(fallback_topic or "").casefold()
-        for marker in ("cyberlab", "ذاكرة", "استرجاع", "برمجة", "المشروع", "الوكيل")
-    )
-    internal_markers = (
-        "dialoguememory", "conversationmanager", "contextstore",
-        "evidence_retriever", "orchestrator", "session_state.py",
-        "لا يحتفظ dialogue", "بنية الذاكرة الداخلية",
-    )
     for exchange in exchanges:
         if not isinstance(exchange, dict) or _is_dialogue_control_exchange(exchange):
             continue
@@ -3275,27 +3282,25 @@ def _build_dialogue_narrative_groups(
             groups.append({"topic": target, "user": [], "assistant": []})
         group = groups[positions[key]]
         for sentence in _dialogue_narrative_sentences(exchange.get("user")):
+            if _is_dialogue_question_or_request(sentence):
+                continue
             if sentence not in group["user"]:
                 group["user"].append(sentence)
-        response_status = str(exchange.get("response_status") or "").casefold()
-        response_failed = bool(exchange.get("response_failed")) or response_status in {
-            "error", "failed", "denied", "unsupported", "needs_clarification",
-        }
-        if response_failed:
-            continue
-        assistant_text = str(exchange.get("assistant") or "").strip()
-        normalized_assistant = assistant_text.casefold()
-        if any(marker in normalized_assistant for marker in (
-            "لا توجد بيانات كافية", "لا أملك سجل", "لا أملك تفاصيل",
-            "تعذر الوصول", "provider_exception", "upstream unavailable",
-        )):
-            continue
-        for sentence in _dialogue_narrative_sentences(assistant_text):
-            normalized = sentence.casefold()
-            if not internal_topic and any(marker in normalized for marker in internal_markers):
+
+    if insights:
+        for insight in insights:
+            insight = " ".join(str(insight or "").split()).strip()
+            if not insight:
                 continue
-            if sentence not in group["assistant"]:
-                group["assistant"].append(sentence)
+            target_group = next(
+                (
+                    group for group in groups
+                    if group["topic"] and group["topic"].casefold() in insight.casefold()
+                ),
+                groups[0] if groups else None,
+            )
+            if target_group is not None and insight not in target_group["assistant"]:
+                target_group["assistant"].append(insight)
     return [group for group in groups if group["user"] or group["assistant"]]
 
 
@@ -3303,7 +3308,7 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
     """Render one topic cluster as prose while preserving speaker provenance."""
     user_items = list(group.get("user") or [])
     assistant_items = list(group.get("assistant") or [])
-    user_limit = 10 if detailed else 4
+    user_limit = 24 if detailed else 4
     assistant_limit = 8 if detailed else 3
     paragraphs = []
     if user_items:
@@ -3381,8 +3386,22 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         body = " ".join(insights[:3]) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتحديد التقدم."
         return f"تناول الحوار {topic}. {body} وانتهى عند: {stop_point}. والخطوة التالية المسجلة: {next_step}."
 
-    groups = _build_dialogue_narrative_groups(summary_exchanges, topic)
+    groups = _build_dialogue_narrative_groups(
+        summary_exchanges, topic, semantic_summary.get("insights") or []
+    )
     if not groups:
+        metadata_topic = str(
+            dialogue.get("last_topic") or data.get("active_goal")
+            or data.get("title") or topic
+        ).strip()
+        if metadata_topic and metadata_topic not in {
+            "حوار بلا موضوع محدد", "جلسة حوار", "حوار محفوظ",
+        }:
+            return (
+                f"تتناول الجلسة موضوع {metadata_topic}. "
+                "لكن السجل المتاح لا يحتوي على تبادلات مكتملة كافية "
+                "لإثبات تفاصيل النقاش أو نتائجه."
+            )
         return "لا يحتوي السجل المحفوظ على مضمون موضوعي كافٍ لإعداد ملخص أو تقرير موثوق."
     all_user = [item for group in groups for item in group["user"]]
     all_assistant = [item for group in groups for item in group["assistant"]]
