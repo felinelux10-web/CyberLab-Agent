@@ -3209,6 +3209,7 @@ def summarize_dialogue_exchanges(
         "topic": selected_topic,
         "topics": topics,
         "insights": insights,
+        "paired_insights": paired_insights,
         "stop_point": stop_point,
         "next_step": next_step,
         "conclusions": attributed(analysis.get("conclusions", [])),
@@ -3358,7 +3359,7 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     if report_mode == "transcript":
         from lab_v4_dev.memory.dialogue_knowledge import _raw_exchange_archive
         _, transcript_exchanges = _raw_exchange_archive(dialogue_session_data)
-        lines = ["=== السجل الخام للمحادثة ===", f"معرّف الجلسة: {report['session_id']}"]
+        lines = ["=== نص الحوار المحفوظ حرفيًا ===", f"معرّف الجلسة: {report['session_id']}"]
         if not transcript_exchanges:
             lines.append("لا يحتوي سجل الجلسة على تبادلات أصلية قابلة للعرض.")
         for index, exchange in enumerate(transcript_exchanges, 1):
@@ -3383,17 +3384,31 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         stop_point = semantic_summary.get("stop_point") or ""
         next_step = semantic_summary.get("next_step") or ""
         insights = semantic_summary.get("insights") or []
-        body = " ".join(insights[:3]) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتحديد التقدم."
-        return f"تناول الحوار {topic}. {body} وانتهى عند: {stop_point}. والخطوة التالية المسجلة: {next_step}."
+        body = " ".join(insights) or "لا يتضمن السجل مضمونًا موضوعيًا كافيًا لتحديد التقدم."
+        return "\n".join([
+            "=== ملخص الحوار ونقطة التوقف ===",
+            f"الموضوع: {topic}",
+            "",
+            "ما نوقش فعليًا في الحوار:",
+            body,
+            "",
+            f"نقطة التوقف: {stop_point}",
+            f"الخطوة التالية: {next_step}",
+        ])
 
     groups = _build_dialogue_narrative_groups(
-        summary_exchanges, topic, semantic_summary.get("insights") or []
+        summary_exchanges, topic, semantic_summary.get("paired_insights") or []
     )
     if not groups:
         metadata_topic = str(
             dialogue.get("last_topic") or data.get("active_goal")
             or data.get("title") or topic
         ).strip()
+        if _is_dialogue_control_text(metadata_topic):
+            return (
+                semantic_summary.get("stop_point")
+                or "لم يتجاوز السجل تبادل التحية أو الحديث الاجتماعي القصير."
+            )
         if metadata_topic and metadata_topic not in {
             "حوار بلا موضوع محدد", "جلسة حوار", "حوار محفوظ",
         }:
@@ -3417,14 +3432,22 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
         return " ".join(parts)
 
     if report_mode != "full":
-        parts = [f"دار الحوار حول {topic}."]
+        lines = [
+            "=== ملخص الحوار المحفوظ ===",
+            f"الموضوع الحالي داخل هذا الحوار: {topic}",
+            "",
+            "ما نوقش فعليًا في الحوار:",
+        ]
         for group in groups[:3]:
             narrative = _dialogue_group_narrative(group, detailed=False)
             if narrative:
-                parts.append(narrative)
+                lines.extend(["", narrative])
         if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
-            parts.append(f"وانتهى النقاش عند {stop_point}.")
-        return "\n\n".join(parts)
+            stop_point = re.sub(
+                r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", stop_point
+            ).strip()
+            lines.extend(["", f"نقطة التوقف: {stop_point}"])
+        return "\n".join(lines)
 
     lines = [
         f"تقرير عن جلسة {topic}", "",
@@ -3462,11 +3485,17 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             + "؛ ".join(failed_questions[:5]).rstrip(" .،؛") + ".",
         ])
     if stop_point and stop_point not in {"غير محددة", "غير محدد"}:
+        stop_point = re.sub(
+            r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", stop_point
+        ).strip()
         lines.extend(["", "نقطة التوقف", f"انتهى النقاش عند {stop_point}."])
     if next_step and next_step not in {
         "اختيار موضوع واضح للبدء؛ السجل لا يثبت وجود نقاش موضوعي سابق.",
         "استكمال الحوار بعد تحديد الموضوع الذي يراد متابعته.",
     }:
+        next_step = re.sub(
+            r"\[\s*(?:التبادل|تبادل(?:\s+محفوظ)?)\s+\d+\s*\]", "", next_step
+        ).strip()
         lines.extend(["", "ما بقي مفتوحًا", next_step])
     return "\n".join(lines)
 
