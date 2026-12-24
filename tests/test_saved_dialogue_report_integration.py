@@ -150,7 +150,7 @@ def test_raw_transcript_is_the_only_mode_that_renders_original_turn_labels():
     transcript = session_state.build_session_restore_summary(
         session, report_mode="transcript"
     )
-    assert "السجل الخام" in transcript
+    assert "=== نص الحوار المحفوظ حرفيًا ===" in transcript
     assert "[1] المستخدم:" in transcript
     assert "[1] الوكيل:" in transcript
     assert "أستخدم إطارًا خشبيًا قديمًا لصنع اللوحة." in transcript

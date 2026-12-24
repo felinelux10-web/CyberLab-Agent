@@ -414,7 +414,7 @@ def test_dialogue_restore_summary_uses_saved_topic_and_stop_point():
     summary = build_session_restore_summary(saved)
     assert "الموضوع الحالي داخل هذا الحوار: النحت البارز" in summary
     assert "النحت البارز" in summary
-    assert "انتهى النقاش عند" in summary
+    assert "نقطة التوقف:" in summary
     assert "قارن الحوار بين" in summary
     assert "يوضح الرد أن اتجاه بروز الشكل عن السطح" in summary
     assert "ما الفرق بين النحت البارز والغائر؟" not in summary
