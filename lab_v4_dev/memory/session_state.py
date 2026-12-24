@@ -3575,8 +3575,9 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     ]
     for index, group in enumerate(groups, 1):
         narrative = _dialogue_group_narrative(group, detailed=True)
+        heading = str(group.get("topic") or f"المحور {index}").strip()
         if narrative:
-            lines.extend(["", f"## {group['topic'] or f'المحور {index}'}", narrative])
+            lines.extend(["", f"## {heading}", narrative])
     failed_questions = []
     for archive_name in ("failed_transcript_archive", "failed_exchange_archive"):
         archive = dialogue.get(archive_name)
