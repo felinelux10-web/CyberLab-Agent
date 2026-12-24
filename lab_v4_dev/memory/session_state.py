@@ -1086,13 +1086,12 @@ def session_selector(raw: str) -> dict:
         "اعرض ملخصات الجلسة المحفوظة",
     )):
         report_mode = "summaries"
-    elif explicit_report_request or any(token in text for token in (
-        "تقرير كامل", "تقريرًا كاملًا", "تقريرا كاملا",
-        "تقرير مفصل", "تقريرًا مفصلًا", "تقريرا مفصلا",
-        "اكتب ملخص الجلسة المحفوظة", "اكتب تقرير الجلسة المحفوظة",
-        "تقرير الجلسة المحفوظة", "ملخص الجلسة المحفوظة",
-    )):
+    elif explicit_report_request:
         report_mode = "full"
+    elif asks_for_brief:
+        report_mode = "brief"
+    elif asks_for_summary:
+        report_mode = "summary"
 
     latest_saved_reference = bool(
         re.search(
