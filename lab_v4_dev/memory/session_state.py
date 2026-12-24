@@ -3234,10 +3234,10 @@ def summarize_dialogue_exchanges(
 
 def _dialogue_narrative_sentences(value: object) -> list[str]:
     """Normalize source text into content units for narrative synthesis."""
-    text = " ".join(str(value or "").replace("\r", "\n").split()).strip()
+    text = str(value or "").replace("\r", "\n").strip()
     if not text:
         return []
-    parts = re.split(r"(?<=[.!؟?])\s+|[•\n]+", text)
+    parts = re.split(r"(?<=[.!؟?])\s+|[•\n]+|؛\s*", text)
     result = []
     seen = set()
     for part in parts:
@@ -3395,10 +3395,16 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
             break
     if not selected:
         return ""
-    return " ".join(
+    sentences = [
         item.rstrip(" .،؛") + ("." if not item.endswith(("؟", "!", ".")) else "")
         for item in selected
-    )
+    ]
+    paragraph_size = 3 if detailed else max(1, len(sentences))
+    paragraphs = [
+        " ".join(sentences[index:index + paragraph_size])
+        for index in range(0, len(sentences), paragraph_size)
+    ]
+    return "\n\n".join(paragraphs)
 
 
 def _clean_dialogue_stop_point(value: object, topic: str = "") -> str:
