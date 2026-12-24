@@ -1265,9 +1265,12 @@ def test_saved_dialogue_report_uses_full_transcript_not_only_live_window(monkeyp
     observed = []
     def fake_gateway(prompt, **kwargs):
         observed.append(prompt)
+        import re
+        first_ref = re.search(r"\\[تبادل محفوظ (\\d+)\\]", prompt)
+        citation = first_ref.group(0) if first_ref else "[تبادل محفوظ 1]"
         return {
             "status": "success",
-            "text": "ناقش السجل التفاصيل المتتابعة للموضوع. [تبادل محفوظ 1]",
+            "text": f"## محور النقاش\\nتناول السجل التفاصيل المتتابعة للموضوع. {citation}",
         }
 
     monkeypatch.setattr("lab_v4_dev.llm.gateway.ask", fake_gateway)
@@ -1317,9 +1320,12 @@ def test_saved_dialogue_report_uses_full_transcript_not_only_live_window(monkeyp
     assert len(result["evidence_exchange_ids"]) == 40
     assert result["evidence_exchange_ids"][0] == f"{session_id}:1"
     assert result["evidence_exchange_ids"][-1] == f"{session_id}:40"
-    assert observed
-    assert "تفصيل محفوظ قديم رقم 1" in observed[0]
-    assert "تفصيل محفوظ قديم رقم 40" in observed[0]
+    assert len(observed) > 1
+    assert any("تفصيل محفوظ قديم رقم 1" in prompt for prompt in observed)
+    assert any("تفصيل محفوظ قديم رقم 40" in prompt for prompt in observed)
+    assert result["provider_synthesis_used"] is True
+    assert "[تبادل محفوظ" not in result["text"]
+    assert "رسالة المستخدم:" not in result["text"]
 
 
 def test_saved_dialogue_provider_synthesis_never_silently_truncates_full_evidence(monkeypatch):
@@ -1397,13 +1403,12 @@ def test_saved_dialogue_provider_synthesis_never_silently_truncates_full_evidenc
     )
 
     assert result["status"] == "success"
-    assert provider_calls == []
+    assert provider_calls
     assert result["provider_synthesis_allowed"] is True
-    assert result["provider_synthesis_attempted"] is False
-    assert result["provider_synthesis_rejection_reason"] == (
-        "session_exceeds_single_prompt_evidence_budget"
-    )
+    assert result["provider_synthesis_attempted"] is True
     assert len(result["evidence_exchange_ids"]) == 44
+    assert any("معلومة محفوظة رقم 1" in prompt for prompt in provider_calls)
+    assert any("معلومة محفوظة رقم 44" in prompt for prompt in provider_calls)
 
 
 
