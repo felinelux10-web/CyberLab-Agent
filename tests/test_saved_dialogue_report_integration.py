@@ -152,6 +152,68 @@ def test_brief_summary_and_detailed_report_are_distinct_narratives():
     assert "الوكيل:" not in report
 
 
+def test_full_report_uses_editorial_provider_prompt_and_hides_internal_citations(monkeypatch):
+    session = _report_session()
+    session_id = session["session_id"]
+    prompts = []
+
+    def fake_gateway(prompt, **kwargs):
+        prompts.append(prompt)
+        return {
+            "status": "success",
+            "text": "# تقرير اللوحة\\n\\n## المواد والتشكيل\\nاستُخدم الجبس والأدوات اليدوية لتشكيل السطح. [تبادل محفوظ 1]",
+        }
+
+    monkeypatch.setattr("lab_v4_dev.llm.gateway.ask", fake_gateway)
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [session])
+    monkeypatch.setattr(session_state, "get_session_by_id", lambda value: session if value == session_id else {})
+    monkeypatch.setattr(session_state, "load_session", lambda: {})
+    monkeypatch.setattr(session_state, "recoverable_work_checkpoint", lambda _record: None)
+
+    decision = RouteDecision(
+        route="L-SESSION",
+        session_scope="saved_number",
+        session_ref=SessionRef(session_id=session_id, number=1),
+        output_kind="summary",
+        evidence_scope="saved_session",
+        provider_allowed=True,
+        intent=Intent.SESSION_RESTORE,
+    )
+    result = handle_session_restore(
+        SimpleNamespace(services=SimpleNamespace()),
+        Intent.SESSION_RESTORE,
+        raw="اكتب تقرير الجلسة المحفوظة رقم 1",
+        route_decision=decision,
+        session_selector={
+            "kind": "number", "number": 1, "report_mode": "full",
+            "output_kind": "report",
+        },
+    )
+
+    assert result["status"] == "success"
+    assert result["output_kind"] == "report"
+    assert result["provider_synthesis_attempted"] is True
+    assert result["provider_synthesis_used"] is True
+    assert "لا تكرر الفكرة نفسها" in prompts[0]
+    assert "## المواد والتشكيل" in result["text"]
+    assert "[تبادل محفوظ" not in result["text"]
+    assert "رسالة المستخدم:" not in result["text"]
+
+
+def test_detailed_local_narrative_splits_long_topic_into_paragraphs_without_repetition():
+    group = {
+        "topic": "موضوع فني",
+        "user": [f"تفصيل فني أصلي رقم {index} يشرح جانبًا مختلفًا من العمل." for index in range(1, 8)],
+        "assistant": [],
+        "insights": [],
+    }
+    narrative = session_state._dialogue_group_narrative(group, detailed=True)
+
+    assert narrative.count("\\n\\n") >= 2
+    assert "تفصيل فني أصلي رقم 1" in narrative
+    assert "تفصيل فني أصلي رقم 7" in narrative
+
+
 def test_raw_transcript_is_the_only_mode_that_renders_original_turn_labels():
     session = _report_session()
     transcript = session_state.build_session_restore_summary(
