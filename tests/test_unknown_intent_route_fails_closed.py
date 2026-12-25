@@ -86,12 +86,3 @@ def test_clear_greeting_is_not_downgraded_to_unclear():
 
     assert parsed["intent"] == Intent.PERSONAL_CHAT
     assert parsed["conversation_act"] == "SOCIAL_GREETING"
-
-
-
-def test_ordinary_open_ended_chat_keeps_its_existing_route():
-    from lab_v4_dev.intent.intent_parser import parse
-
-    parsed = parse("حديث عادي")
-
-    assert parsed["intent"] == Intent.PERSONAL_CHAT

@@ -1567,7 +1567,7 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
     if intent == Intent.UNCLEAR:
         _chat_norm = normalize(user_input).strip().casefold()
         _opaque_token = bool(re.search(
-            r"(?<!\\w)[a-z]{2,}\\d{2,}(?!\\w)",
+            r"(?<!\w)[a-z]{2,}\d{2,}(?!\w)",
             _chat_norm,
             flags=re.UNICODE,
         ))
