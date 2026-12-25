@@ -3432,8 +3432,14 @@ def _build_dialogue_narrative_groups(
             or f"{session_id or exchange.get('session_id') or 'dialogue'}:{exchange_position}"
         ).strip()
         linked_insights = insights_by_exchange.get(exchange_id, [])
+        source_user_text = " ".join(str(exchange.get("user") or "").split()).casefold()
         if linked_insights:
             for insight in linked_insights:
+                normalized_insight = " ".join(str(insight or "").split()).casefold()
+                # Some legacy insight records quote the complete user turn as
+                # their supposed topic. That is still transcript leakage.
+                if source_user_text and len(source_user_text) > 35 and source_user_text in normalized_insight:
+                    continue
                 if insight not in group["insights"]:
                     group["insights"].append(insight)
 
@@ -3454,6 +3460,9 @@ def _build_dialogue_narrative_groups(
         renderable_linked_insights = []
         for insight in linked_insights:
             normalized_insight = insight.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+            normalized_insight = " ".join(normalized_insight.split())
+            if source_user_text and len(source_user_text) > 35 and source_user_text in normalized_insight:
+                continue
             if (
                 len(insight) >= 18
                 and not _is_dialogue_control_text(insight)
