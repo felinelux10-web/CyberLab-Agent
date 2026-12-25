@@ -87,6 +87,38 @@ _NON_EXECUTABLE_INTENTS = {
 }
 
 
+def _matches_active_saved_report_followup(text: str, selector_kind: str) -> bool:
+    """Keep anaphoric questions and continuations bound to the selected saved dialogue."""
+    normalized = normalize_text(text)
+    references_report = any(marker in normalized for marker in (
+        "ذلك الحوار", "ذلك النقاش", "الجلسة المحفوظة الخاصة بذلك الحوار",
+        "فيها", "بها", "به", "لها", "منها", "هذه الجلسة",
+        "الجلسة نفسها", "الحوار نفسه", "هذا الحوار",
+    ))
+    has_followup_intent = any(marker in normalized for marker in (
+        "اختصر", "اختصار", "لخص", "تلخيص", "ملخص",
+        "بسط", "بشكل مبسط", "بطريقه مبسطه", "بطريقة مبسطة",
+        "اشرح", "وضح", "ما علاقه", "ما علاقة", "كيف يرتبط",
+        "ماذا عن", "تقرير", "تقريرا", "تقريرًا",
+        "الموضوعات", "موضوعات", "الافكار", "الأفكار",
+        "ماذا ناقشنا", "ما ناقشنا", "النتائج", "النقاط المتبقية",
+        "النقاط", "اهم النقاط", "أهم النقاط",
+        "ماذا كنا نقول", "ما كنا نقول", "ماذا قلنا",
+        "ما اخر ما قلته", "اخر ما قلته", "اخر ما قلت لك",
+        "ذلك الحوار", "هذا الحوار", "الحوار السابق", "ذلك النقاش",
+        "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
+        "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
+        "نقطة التوقف", "استئناف الحوار",
+    ))
+    return bool(
+        has_followup_intent
+        and (
+            str(selector_kind or "none").casefold() == "none"
+            or references_report
+        )
+    )
+
+
 class ConversationManager:
 
     def __init__(self, orchestrator, dialogue_memory=None, dni=None):
@@ -1663,35 +1695,10 @@ class ConversationManager:
                     "output_kind": "summary",
                 }
             normalized_followup = normalize_text(user_input)
-            followup_references_active_report = any(marker in normalized_followup for marker in (
-                "ذلك الحوار", "ذلك النقاش", "الجلسة المحفوظة الخاصة بذلك الحوار",
-                "فيها", "بها", "به", "لها", "منها", "هذه الجلسة",
-                "الجلسة نفسها", "الحوار نفسه", "هذا الحوار",
-            ))
             active_report_followup = bool(pending_saved_session_selection) or (
-                (
-                    explicit_session_selector.get("kind") == "none"
-                    or (
-                        explicit_session_selector.get("kind") == "reference"
-                        and followup_references_active_report
-                    )
-                    or followup_references_active_report
+                _matches_active_saved_report_followup(
+                    user_input, explicit_session_selector.get("kind")
                 )
-                and any(marker in normalized_followup for marker in (
-                    "اختصر", "اختصار", "لخص", "تلخيص", "ملخص",
-                    "بسط", "بشكل مبسط", "بطريقه مبسطه", "بطريقة مبسطة",
-                    "اشرح", "وضح", "ما علاقه", "ما علاقة", "كيف يرتبط",
-                    "ماذا عن", "تقرير", "تقريرا", "تقريرًا",
-                    "الموضوعات", "موضوعات", "الافكار", "الأفكار",
-                    "ماذا ناقشنا", "ما ناقشنا", "النتائج", "النقاط المتبقية",
-                    "النقاط", "اهم النقاط", "أهم النقاط",
-                    "ماذا كنا نقول", "ما كنا نقول", "ماذا قلنا",
-                    "ما اخر ما قلته", "اخر ما قلته", "اخر ما قلت لك",
-                    "ذلك الحوار", "هذا الحوار", "الحوار السابق", "ذلك النقاش",
-                    "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
-                    "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
-                    "نقطة التوقف", "استئناف الحوار",
-                ))
             )
             active_report_continue = active_report_followup and any(
                 marker in normalized_followup for marker in (
