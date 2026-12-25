@@ -2870,7 +2870,7 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
     )
     if opening:
         subject = opening.group(1).strip(" .،؛:!?؟")
-        subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\\s+", "", subject).strip()
+        subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\s+", "", subject).strip()
         subject = subject.replace("النحث", "النحت")
         if subject:
             return subject[:100]
@@ -2895,7 +2895,7 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
         match = re.search(pattern, user_text, flags=re.IGNORECASE)
         if match:
             subject = " ".join(match.group(1).split()).strip(" .،؛:!?؟")
-            subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\\s+", "", subject).strip()
+            subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\s+", "", subject).strip()
             if subject and not _is_dialogue_control_text(subject):
                 return subject[:100]
     return ""
@@ -3381,11 +3381,11 @@ def _is_dialogue_question_or_request(value: str) -> bool:
     return bool(
         text.endswith(("؟", "?"))
         or re.match(
-            r"^(?:ماذا|هل|كيف|لماذا|اين|كم|متى|من)\\b|"
-            r"^(?:ماهو|ماهي)\\b|"
-            r"^ما\\s+(?:الفرق|هو|هي|معنى|سبب|الذي|علاقه|علاقة)\\b|"
-            r"^اريد\\s+(?:تعريف|معرفه|معرفة|ان\\s+اعرف)\\b|"
-            r"^(?:اشرح لي|وضح لي|حدثني عن|قارن بين|اريد ان اعرف|اريد معرفة)\\b",
+            r"^(?:ماذا|هل|كيف|لماذا|اين|كم|متى|من)\b|"
+            r"^(?:ماهو|ماهي)\b|"
+            r"^ما\s+(?:الفرق|هو|هي|معنى|سبب|الذي|علاقه|علاقة)\b|"
+            r"^اريد\s+(?:تعريف|معرفه|معرفة|ان\s+اعرف)\b|"
+            r"^(?:اشرح لي|وضح لي|حدثني عن|قارن بين|اريد ان اعرف|اريد معرفة)\b",
             text,
         )
     )
@@ -3728,7 +3728,7 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
                 continue
             for sentence in _dialogue_narrative_sentences(item.get("user")):
                 label = re.sub(
-                    r"^(?:هل يمكنك|هل تستطيع|هل|ماذا|ما|كيف|لماذا|اين|أين|كم|متى)\\s*",
+                    r"^(?:هل يمكنك|هل تستطيع|هل|ماذا|ما|كيف|لماذا|اين|أين|كم|متى)\s*",
                     "", sentence,
                 ).strip(" \\t،؛:؟?!.")
                 if label and label not in failed_questions:
