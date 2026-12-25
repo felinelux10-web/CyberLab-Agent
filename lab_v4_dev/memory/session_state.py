@@ -3351,6 +3351,9 @@ def _dialogue_user_narrative(exchange: dict) -> str:
             break
 
     if any(marker in normalized for marker in (
+        "نعم صحيح", "صديقة البيئة", "صديقه البيئه",
+        "نظرة عتيقة", "نظرته العتيقه",
+    )) and any(marker in normalized for marker in (
         "الصباغة المائية", "صباغة مائية", "الصباغه المائيه", "صباغه مائيه",
     )):
         text = (
