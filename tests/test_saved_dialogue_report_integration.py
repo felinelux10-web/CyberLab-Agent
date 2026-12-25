@@ -188,6 +188,7 @@ def test_full_report_uses_editorial_provider_prompt_and_hides_internal_citations
             "kind": "number", "number": 1, "report_mode": "full",
             "output_kind": "report",
         },
+        authorized_ask=fake_gateway,
     )
 
     assert result["status"] == "success"
