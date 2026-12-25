@@ -571,3 +571,76 @@ def test_session_72_style_thirteen_exchange_report_preserves_all_user_details(mo
     for detail in details:
         assert detail in result["text"]
     assert result["provider_synthesis_attempted"] is False
+
+def test_saved_abstract_art_dialogue_uses_session_topic_and_editorial_prose():
+    session_id = "saved-abstract-art-dialogue"
+    exchanges = [
+        {
+            "session_id": session_id, "exchange_id": "abstract-1",
+            "target": "حسنا دعنا نتحدث قليلا عن موضوع الفن التشكيلي المجرد",
+            "user": "حسنا دعنا نتحدث قليلا عن موضوع الفن التشكيلي المجرد",
+            "assistant": "الفن التشكيلي المجرد يعتمد على التكوينات والألوان والأشكال بعيدًا عن النقل الحرفي للواقع.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-2",
+            "target": "لا قلت لك نبدا حديث ودي عن موضوع الفن التشكيلي المجرد",
+            "user": "لا قلت لك نبدا حديث ودي عن موضوع الفن التشكيلي المجرد",
+            "assistant": "يمكن أن ننطلق من الفكرة العامة ثم ننتقل إلى أساليب التكوين.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-3",
+            "target": "ماهو الفن التشكيلي المجرد اولا اريد تعريف عام غنه",
+            "user": "ماهو الفن التشكيلي المجرد اولا اريد تعريف عام غنه",
+            "assistant": "هو اتجاه فني يركز على العناصر البصرية والعلاقات بين اللون والخط والشكل.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-4",
+            "target": "ماذا لو دمجنا الفن التشكيلي المجرد مع النحت البارز وصنعنا لوحة فنية",
+            "user": "ماذا لو دمجنا الفن التشكيلي المجرد مع النحت البارز وصنعنا لوحة فنية",
+            "assistant": "يمكن الجمع بين التكوين التجريدي والبروز المادي لصنع سطح فني متعدد المستويات.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-5",
+            "target": "لا لا توجد ادوات متطورة لانه هنا يمكن ان يكون النحت بالادوات البسيطة",
+            "user": "لا لا توجد ادوات متطورة لانه هنا يمكن ان يكون النحت بالادوات البسيطة التقليدية مثلا سكين مفك براغي ملعقة",
+            "assistant": "يمكن استخدام الأدوات المنزلية البسيطة لتشكيل السطح.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-6",
+            "target": "انا استعمل الجبص يعني يكون لدي ايطار خشبي للوحة قديمة",
+            "user": "انا استعمل الجبص يعني يكون لدي ايطار خشبي للوحة قديمة اصب الجبص داخل الايطار على سمك مثلا 3سنتم اتركه يجف ثم ابدا بالتشكيل",
+            "assistant": "يمكن تشكيل الجبس بعد جفافه.",
+        },
+        {
+            "session_id": session_id, "exchange_id": "abstract-7",
+            "target": "انا استعمل الصباغة المائية نعم صحيح اضع طبقة نهائية للوقاية",
+            "user": "انا استعمل الصباغة المائية نعم صحيح اضع طبقة نهائية للوقاية من مادة تسمى كولا مثل البرنيس الخشي الشفاف لكن انا استعمل الصباغة المائية صديقة البيئة لا تضر وفيها نظرة عتيقة",
+            "assistant": "تحافظ طبقة الحماية النهائية على السطح وتمنحه مظهرًا متماسكًا.",
+        },
+    ]
+    session = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": session_id,
+            "last_topic": exchanges[-1]["target"],
+            "transcript_archive": exchanges,
+            "exchange_archive": exchanges,
+        },
+    }
+
+    summary = session_state.build_session_restore_summary(session, report_mode="summary")
+    report = session_state.build_session_restore_summary(session, report_mode="full")
+    transcript = session_state.build_session_restore_summary(session, report_mode="transcript")
+
+    assert "الفن التشكيلي المجرد" in summary.splitlines()[0]
+    assert "النحت البارز" in summary.splitlines()[0]
+    assert "الصباغة المائية نعم صحيح" not in summary
+    assert "حسنا دعنا نتحدث قليلا" not in summary
+    assert "ماهو الفن التشكيلي المجرد" not in summary
+    assert "شرح المستخدم طريقة إعداد اللوحة الجبسية" in report
+    assert "الصباغة المائية الصديقة للبيئة" in report
+    assert "تضمن الرد توضيحًا مرتبطًا بموضوع" not in report
+    assert len(report) > len(summary)
+    assert "حسنا دعنا نتحدث قليلا عن موضوع الفن التشكيلي المجرد" in transcript
+
