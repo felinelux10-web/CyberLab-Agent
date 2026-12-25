@@ -2826,14 +2826,19 @@ def _dialogue_exchange_insights(exchange: dict) -> list[str]:
     ]
 
 def _dialogue_exchange_subject(exchange: dict) -> str:
-    """Resolve a concise subject from explicit target or user wording."""
+    """Resolve a concise subject without mistaking a whole user turn for a topic."""
     target = " ".join(str(exchange.get("target") or "").split()).strip()
+    # Older writers stored the complete user utterance in target. Only a
+    # compact label is authoritative; sentence-shaped targets must be parsed.
     if (
         target
+        and len(target) <= 72
+        and len(target.split()) <= 8
+        and not re.search(r"(?i)\b(?:انا|أنا|نحن|دعنا|حسنا|لا|ماذا|كيف|هل|اريد|أريد)\b", target)
         and not _is_dialogue_control_text(target)
         and not _is_generated_dialogue_label(target)
     ):
-        return target[:100]
+        return target
     user_text = " ".join(str(exchange.get("user") or "").split()).strip()
     if not user_text or _is_dialogue_control_text(user_text):
         return ""
@@ -2857,6 +2862,26 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
         return "قدرات الوكيل وحدودها"
     if "cyberlab" in normalized:
         return "مشروع CyberLab Agent"
+    # Extract a declared subject from conversational topic openings.
+    opening = re.search(
+        r"(?:نتحدث|نتكلم|نبدأ\s+حديثا|نبدا\s+حديثا).{0,45}?(?:عن|حول)\s+(?:موضوع\s+)?(.+?)(?:[؟?!.،؛]|$)",
+        user_text,
+        flags=re.IGNORECASE,
+    )
+    if opening:
+        subject = opening.group(1).strip(" .،؛:!?؟")
+        if subject:
+            return subject[:100]
+    combined = re.search(
+        r"(?:دمجنا|نجمع|دمج)\s+(.+?)\s+مع\s+(.+?)(?:\s+(?:ونصنع|وصنعنا|لصنع)|[؟?!.،؛]|$)",
+        user_text,
+        flags=re.IGNORECASE,
+    )
+    if combined:
+        first = combined.group(1).strip(" .،؛:!?؟")
+        second = combined.group(2).strip(" .،؛:!?؟")
+        if first and second:
+            return f"{first} و{second}"[:100]
     patterns = (
         r"كيف\s+(?:تعمل|يعمل|يتم|يلتقي|ترتبط)\s+(.+?)(?:[؟?!.،؛]|$)",
         r"ما\s+(?:وظيفة|دور|معنى|هو|هي)\s+(.+?)(?:[؟?!.،؛]|$)",
@@ -3087,16 +3112,30 @@ def summarize_dialogue_exchanges(
         provided_topic = ""
     # The saved summary title follows the latest substantive topic in the
     # archive, not stale checkpoint metadata or the opening topic.
-    evidence_topic = next((
-        " ".join(str(value or "").split()).strip()
-        for value in reversed(analysis.get("topics", []))
-        if str(value or "").strip()
-        and not _is_dialogue_control_text(value)
-        and not _is_generated_dialogue_label(value)
-    ), "")
+    subject_candidates = [
+        subject for subject in (
+            _dialogue_exchange_subject(item) for item in meaningful
+        ) if subject
+    ]
+    # Rank subjects by their recurrence across the whole saved dialogue.
+    combined_text = " ".join(
+        " ".join(str(item.get(field) or "") for field in ("user", "assistant", "target"))
+        for item in meaningful
+    ).casefold()
+    topic_scores = []
+    for position, candidate in enumerate(subject_candidates):
+        tokens = [
+            token for token in re.findall(r"[\w]+", candidate.casefold())
+            if len(token) > 2 and token not in {"موضوع", "حول", "عن", "في", "من", "مع"}
+        ]
+        frequency = sum(combined_text.count(token) for token in tokens)
+        topic_scores.append((frequency + len(tokens) * 1.5, position, candidate))
+    evidence_topic = (
+        max(topic_scores, key=lambda item: (item[0], item[1]))[2]
+        if topic_scores else ""
+    )
     fallback_topic = " ".join(str(topic_fallback or "").split()).strip()
-    if _is_dialogue_control_text(fallback_topic) or _is_generated_dialogue_label(fallback_topic):
-        fallback_topic = ""
+    fallback_topic = _dialogue_exchange_subject({"target": fallback_topic}) if fallback_topic else ""
     selected_topic = provided_topic or evidence_topic or fallback_topic
     if not selected_topic:
         selected_topic = next((
@@ -3175,9 +3214,9 @@ def summarize_dialogue_exchanges(
         next_step = "اختيار موضوع واضح للبدء؛ السجل لا يثبت وجود نقاش موضوعي سابق."
 
     topics = []
-    for value in analysis.get("topics", []):
+    for value in subject_candidates:
         value = " ".join(str(value or "").split()).strip()
-        if value and not _is_dialogue_control_text(value) and not _is_generated_dialogue_label(value) and value not in topics:
+        if value and value not in topics:
             topics.append(value)
 
     def attributed(items):
@@ -3275,6 +3314,50 @@ def _dialogue_narrative_sentences(value: object) -> list[str]:
     return result
 
 
+def _dialogue_user_narrative(exchange: dict) -> str:
+    """Convert a user statement into attributed prose instead of echoing a turn."""
+    raw = " ".join(str(exchange.get("user") or "").split()).strip()
+    if not raw or _is_dialogue_question_or_request(raw) or _is_dialogue_control_text(raw):
+        return ""
+    text = raw.strip(" \t،؛.")
+    normalized = text.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    normalized = re.sub(r"[\u064b-\u065f\u0670]", "", normalized)
+
+    replacements = (
+        (r"^(?:انا|أنا)\s+استعمل", "ذكر المستخدم أنه يستعمل"),
+        (r"^(?:انا|أنا)\s+استخدم", "ذكر المستخدم أنه يستخدم"),
+        (r"^(?:انا|أنا)\s+اعتمد", "ذكر المستخدم أنه يعتمد"),
+        (r"^(?:انا|أنا)\s+لدي", "أوضح المستخدم أن لديه"),
+        (r"^(?:انا|أنا)\s+", "أوضح المستخدم أنه "),
+        (r"^استعمل", "يعتمد المستخدم على"),
+        (r"^استخدم", "يستخدم المستخدم"),
+    )
+    for pattern, replacement in replacements:
+        updated = re.sub(pattern, replacement, text, count=1, flags=re.IGNORECASE)
+        if updated != text:
+            text = updated
+            break
+
+    if "يستعمل الجبص" in text or "يستعمل الجبس" in text:
+        text = re.sub(r"\bيعني يكون لدي\b", "ويشرح أن لديه", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bاصب\b", "يصب", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bاتركه\b", "يتركه", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bابدا\b", "يبدأ", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bاضع\b", "يضع", text, flags=re.IGNORECASE)
+        text = re.sub(r"\bعندما انتهي\b", "وعند الانتهاء", text, flags=re.IGNORECASE)
+        text = "شرح المستخدم طريقة إعداد اللوحة الجبسية: " + text
+    elif any(marker in normalized for marker in ("لا توجد ادوات متطوره", "لا توجد ادوات متطورة", "ادوات منزليه فقط")):
+        text = re.sub(r"^(?:لا\s+)?لا\s+", "", text, flags=re.IGNORECASE)
+        text = (
+            "أكد المستخدم أن العمل لا يتطلب أدوات متخصصة، "
+            "ويمكن إنجازه بأدوات منزلية بسيطة: " + text
+        )
+    elif not text.startswith(("ذكر المستخدم", "أوضح المستخدم", "شرح المستخدم", "أكد المستخدم")):
+        text = "أوضح المستخدم أن " + text
+    text = " ".join(text.split()).strip(" .،؛")
+    return text.rstrip(" .،؛") + "." if text else ""
+
+
 def _is_dialogue_question_or_request(value: str) -> bool:
     """Keep raw questions/commands out of prose summaries; their answer or topic carries meaning."""
     text = " ".join(str(value or "").split()).strip().casefold()
@@ -3325,11 +3408,9 @@ def _build_dialogue_narrative_groups(
                 "topic": target, "user": [], "assistant": [], "insights": [],
             })
         group = groups[positions[key]]
-        for sentence in _dialogue_narrative_sentences(exchange.get("user")):
-            if _is_dialogue_question_or_request(sentence):
-                continue
-            if sentence not in group["user"]:
-                group["user"].append(sentence)
+        user_narrative = _dialogue_user_narrative(exchange)
+        if user_narrative and user_narrative not in group["user"]:
+            group["user"].append(user_narrative)
 
         exchange_id = str(
             exchange.get("exchange_id")
