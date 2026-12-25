@@ -2886,6 +2886,11 @@ def _dialogue_assistant_insight(exchange: dict) -> str:
     )
     normalized = re.sub(r"[\u064b-\u065f\u0670]", "", normalized)
     prefixes = (
+        ("يمكن تشكيل ", "أوضح الرد إمكانية تشكيل "),
+        ("يمكن استخدام ", "أوضح الرد إمكانية استخدام "),
+        ("يمكن توزيع ", "أوضح الرد إمكانية توزيع "),
+        ("يمكن إضافة ", "أوضح الرد إمكانية إضافة "),
+        ("يمكن ", "أشار الرد إلى إمكانية "),
         ("ناقشنا ", "تناول الحوار "),
         ("ناقشنا: ", "تناول الحوار "),
         ("تناولنا ", "تناول الحوار "),
@@ -3075,10 +3080,11 @@ def summarize_dialogue_exchanges(
     provided_topic = " ".join(str(topic or "").split()).strip()
     if _is_dialogue_control_text(provided_topic) or _is_generated_dialogue_label(provided_topic):
         provided_topic = ""
-    # Prefer the opening substantive topic; the final turn is often a detail.
+    # The saved summary title follows the latest substantive topic in the
+    # archive, not stale checkpoint metadata or the opening topic.
     evidence_topic = next((
         " ".join(str(value or "").split()).strip()
-        for value in analysis.get("topics", [])
+        for value in reversed(analysis.get("topics", []))
         if str(value or "").strip()
         and not _is_dialogue_control_text(value)
         and not _is_generated_dialogue_label(value)
@@ -3330,28 +3336,21 @@ def _build_dialogue_narrative_groups(
                 if insight not in group["insights"]:
                     group["insights"].append(insight)
 
-        # Semantic insights supplement the source exchange; they must not
-        # suppress its original short assistant contribution. Otherwise a
-        # user-owned insight can cause the paired assistant answer to vanish.
-        # Long responses are not replayed; they require synthesis.
+        # The semantic analyzer owns the editorial rendering whenever it
+        # produced source-linked insight. Never append the raw assistant turn
+        # beside that insight: doing so leaks transcript wording and repeats
+        # the same fact. If no paired insight exists, use a compact paraphrase.
         response_status = str(exchange.get("response_status") or "").casefold()
         if (
             exchange.get("response_failed")
             or response_status in {"error", "failed", "denied", "unsupported", "needs_clarification"}
         ):
             continue
-        assistant_text = " ".join(str(exchange.get("assistant") or "").split()).strip()
-        if not assistant_text or len(assistant_text) > 180:
+        if linked_insights:
             continue
-        if any(marker in assistant_text.casefold() for marker in (
-            "لا توجد بيانات كافية", "لا أملك سجل", "لا أملك تفاصيل",
-            "تعذر الوصول", "provider_exception", "upstream unavailable",
-            "هذه معلومة ذكرتها عن", "يمكن التفكير في هذه الخطوة",
-        )):
-            continue
-        for sentence in _dialogue_narrative_sentences(assistant_text):
-            if sentence not in group["assistant"]:
-                group["assistant"].append(sentence)
+        assistant_insight = _dialogue_assistant_insight(exchange)
+        if assistant_insight and assistant_insight not in group["assistant"]:
+            group["assistant"].append(assistant_insight)
 
     return [
         group for group in groups
