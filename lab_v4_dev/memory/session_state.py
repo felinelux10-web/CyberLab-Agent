@@ -3329,10 +3329,11 @@ def _build_dialogue_narrative_groups(
             for insight in linked_insights:
                 if insight not in group["insights"]:
                     group["insights"].append(insight)
-            continue
 
-        # When no paired semantic insight exists, retain only a short assistant
-        # contribution. Long responses are not replayed; they require synthesis.
+        # Semantic insights supplement the source exchange; they must not
+        # suppress its original short assistant contribution. Otherwise a
+        # user-owned insight can cause the paired assistant answer to vanish.
+        # Long responses are not replayed; they require synthesis.
         response_status = str(exchange.get("response_status") or "").casefold()
         if (
             exchange.get("response_failed")
