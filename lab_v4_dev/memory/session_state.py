@@ -902,6 +902,8 @@ def session_selector(raw: str) -> dict:
         text.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
         .replace("ى", "ي").replace("ـ", "")
         .replace("ملهص", "ملخص").replace("نلخص", "ملخص")
+        .replace("غصترجع", "استرجع").replace("غسترجع", "استرجع")
+        .replace("المحفوضة", "المحفوظة").replace("محفوضة", "محفوظة")
         .replace("مظمون", "مضمون")
         .replace("جنيع", "جميع").replace("جميغ", "جميع")
         .replace("الجليات", "الجلسات").replace("جليات", "جلسات")
