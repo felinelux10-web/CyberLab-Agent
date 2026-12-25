@@ -3385,13 +3385,16 @@ def _dialogue_group_narrative(group: dict, *, detailed: bool) -> str:
             continue
         if any(
             normalized == previous
-            or SequenceMatcher(None, normalized, previous).ratio() >= 0.88
+            or (
+                re.findall(r"\d+", normalized) == re.findall(r"\d+", previous)
+                and SequenceMatcher(None, normalized, previous).ratio() >= 0.96
+            )
             for previous in signatures
         ):
             continue
         signatures.append(normalized)
         selected.append(text)
-        if len(selected) >= (12 if detailed else 4):
+        if len(selected) >= (48 if detailed else 4):
             break
     if not selected:
         return ""
