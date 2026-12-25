@@ -4,57 +4,125 @@ import os
 
 
 def handle_analyze_code(orchestrator, intent, *, target=None, raw=None, authorized_ask=None):
-    if authorized_ask is None:
-        return {"status": "unavailable", "intent": intent, "source": "provider_policy", "text": "بوابة المزود المصرح بها غير متاحة لهذا المسار."}
+    import os
     from lab_v4_dev.awareness.project_memory import load_memory
-    from lab_v4_dev.config.provider_config import get_active_provider
-    from lab_v4_dev.core.code_engine import analyze_code
-    code_text = orchestrator.context.last_result.get("code","") if orchestrator.context.last_result else ""
-    # إذا لم يحدد المستخدم ملفاً ولا يوجد كود سابق → طلب توضيح
-    vague = ["هذا الملف","الملف","الكود","هذا","هذا الكود","حلل"]
-    if not code_text and not target and any(v == raw.strip() for v in vague):
-        return {"status":"needs_clarification","intent":intent,
-                "text":"أي ملف تريد تحليله؟ اكتب اسم الملف أو مساره."}
-    if not code_text and target:
-        # قراءة ملف محدد
+    from lab_v4_dev.core.local_code_summary import summarize_source
+
+    raw_text = str(raw or "").strip()
+    previous = getattr(orchestrator.context, "last_result", None)
+    code_text = previous.get("code", "") if isinstance(previous, dict) else ""
+    sources = []
+
+    if code_text:
+        sources.append((str(target or "previous_result.py"), str(code_text)))
+    elif target:
+        full = os.path.expanduser(str(target))
         try:
-            full = os.path.expanduser(target)
-            code_text = open(full, encoding="utf-8", errors="ignore").read()[:3000]
-        except:
-            return {"status":"failed","text":f"لا يمكن قراءة: {target}"}
-    if not code_text:
-        # لا كود محدد → اقرأ الملفات الحرجة فعلياً
-        memory = load_memory()
-        critical = [c["file"] for c in memory.get("critical_files",[])][:4]
+            with open(full, encoding="utf-8", errors="ignore") as handle:
+                sources.append((full, handle.read()[:16000]))
+        except OSError:
+            return {
+                "status": "failed",
+                "intent": intent,
+                "source": "local_file_read",
+                "text": f"لا يمكن قراءة الملف محلياً: {target}",
+            }
+    elif raw_text in {"هذا الملف", "الملف", "الكود", "هذا", "هذا الكود", "حلل"}:
+        return {
+            "status": "needs_clarification",
+            "intent": intent,
+            "text": "أي ملف تريد تحليله؟ اكتب اسم الملف أو مساره.",
+        }
+    else:
+        try:
+            memory = load_memory() or {}
+            critical = memory.get("critical_files", [])
+        except Exception:
+            critical = []
         if not critical:
-            critical = ["lab_v4_dev/core/orchestrator.py","lab_v4_dev/core/agent.py"]
-        parts = []
-        for cf in critical:
+            critical = [
+                {"file": "lab_v4_dev/core/orchestrator.py"},
+                {"file": "lab_v4_dev/core/agent.py"},
+            ]
+        try:
+            from lab_v4_dev.core.project_context import get_active_project_root
+            root = get_active_project_root()
+        except Exception:
+            root = os.getcwd()
+        for item in critical[:4]:
+            relative = item.get("file", "") if isinstance(item, dict) else str(item)
+            if not relative:
+                continue
+            full = relative if os.path.isabs(relative) else os.path.join(root, relative)
             try:
-                from lab_v4_dev.core.project_context import get_active_project_root
-                fp = os.path.join(get_active_project_root(), cf)
-                content = open(fp, encoding="utf-8", errors="ignore").read()[:800]
-                parts.append("=== " + cf + " ===\n" + content)
-            except:
+                with open(full, encoding="utf-8", errors="ignore") as handle:
+                    sources.append((full, handle.read()[:12000]))
+            except OSError:
+                continue
+
+    if not sources:
+        return {
+            "status": "needs_target",
+            "intent": intent,
+            "source": "local_evidence_missing",
+            "text": "لم أجد ملفاً أو كوداً محلياً صالحاً للتحليل. حدّد مسار الملف.",
+        }
+
+    local_text = "\n\n".join(
+        f"=== {path} ===\n{summarize_source(source, path=path)}"
+        for path, source in sources
+    )
+
+    if callable(authorized_ask):
+        prompt_sources = "\n\n".join(
+            f"=== {path} ===\n{source[:3000]}"
+            for path, source in sources
+        )
+        prompt = (
+            f"حلل الكود التالي بناءً على محتواه فقط وأجب على: {raw_text}\n\n"
+            f"{prompt_sources}"
+        )
+        try:
+            result = authorized_ask(prompt, max_tokens=600)
+        except Exception:
+            result = {}
+        text = str(result.get("text") or "") if isinstance(result, dict) else ""
+        if isinstance(result, dict) and result.get("status") == "success" and text:
+            from lab_v4_dev.intent.response_cache import save as rcache_save
+            rcache_save(str(intent), target or "", text)
+            orchestrator.context.current_subject = raw_text
+            if target:
+                try:
+                    orchestrator.services.analyzed_files.add(target)
+                except Exception:
+                    try:
+                        orchestrator._analyzed_files.add(target)
+                    except Exception:
+                        pass
+            from lab_v4_dev.config.provider_config import get_active_provider
+            return {
+                "status": "success",
+                "intent": intent,
+                "source": result.get("provider_used") or get_active_provider(),
+                "text": text,
+            }
+
+    orchestrator.context.current_subject = raw_text
+    if target:
+        try:
+            orchestrator.services.analyzed_files.add(target)
+        except Exception:
+            try:
+                orchestrator._analyzed_files.add(target)
+            except Exception:
                 pass
-        code_text = "\n\n".join(parts)
-    prompt = f"أنت خبير أمن سيبراني وبرمجة. حلل الكود التالي وأجب على: {raw}\n\nالكود:\n{code_text}"
-    result = authorized_ask(prompt, max_tokens=600)
-    text = result.get("text","")
-    if text:
-        from lab_v4_dev.intent.response_cache import save as rcache_save
-        rcache_save(str(intent), target or "", text)
-    # ─── تسجيل الملف كمحلل ───
-    if target and result.get("status") == "success":
-        orchestrator.services.analyzed_files.add(target)
-    # ─── حفظ الموضوع في السياق ───
-    if text and result.get("status") == "success":
-        orchestrator.context.current_subject = raw
     return {
-        "status" : result.get("status","success"),
-        "intent" : intent,
-        "source" : result.get("provider_used", get_active_provider()),
-        "text"   : text,
+        "status": "success",
+        "intent": intent,
+        "source": "local_static_analysis",
+        "executed": False,
+        "files": [path for path, _source in sources],
+        "text": local_text,
     }
 
 

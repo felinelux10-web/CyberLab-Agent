@@ -33,10 +33,10 @@ TESTS = [
     ("تقرير المشروع",                                    ["success"], ["text"]),
 
     # Series 4 — التفكير واتخاذ القرار
-    ("ما تاثير orchestrator",                            ["success"], ["text"]),
-    ("اعتماديات memory/db.py",                           ["success"], ["text"]),
-    ("تاثير شامل memory/db.py",                          ["success"], ["text"]),
-    ("خطورة memory/db.py",                               ["success"], ["text"]),
+    ("ما تاثير lab_v4_dev/core/orchestrator.py",        ["success"], ["text"]),
+    ("اعتماديات lab_v4_dev/memory/db.py",               ["success"], ["text"]),
+    ("تاثير شامل lab_v4_dev/memory/db.py",              ["success"], ["text"]),
+    ("خطورة lab_v4_dev/memory/db.py",                   ["success"], ["text"]),
 
     # Series 5 — دورة التنفيذ
     ("اكتب سكريبت يطبع مرحبا",                          ["success"], ["code", "saved_to"]),

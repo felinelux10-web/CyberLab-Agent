@@ -1238,7 +1238,9 @@ def test_analyze_code_provider_denial_does_not_call_gateway(monkeypatch, tmp_pat
         _fake_orchestrator(), Intent.ANALYZE_CODE, str(source), None, "حلل هذا الملف",
         route_decision=decision,
     )
-    assert result["status"] == "unavailable"
+    assert result["status"] == "success"
+    assert result["source"] == "local_static_analysis"
+    assert result["executed"] is False
 
 
 def test_show_changes_reports_recent_operation_history():
