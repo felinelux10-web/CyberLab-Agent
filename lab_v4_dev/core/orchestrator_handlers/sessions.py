@@ -1197,7 +1197,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
             current_batch = []
             current_size = 0
             for line in source_lines:
-                if current_batch and current_size + len(line) > 12000:
+                if current_batch and (current_size + len(line) > 12000 or len(current_batch) >= 12):
                     synthesis_batches.append("\n\n".join(current_batch))
                     current_batch, current_size = [], 0
                 current_batch.append(line)
@@ -1309,14 +1309,16 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                                 else "missing_exchange_citations" if not cited_numbers
                                 else "citation_outside_batch_evidence"
                             )
-                            break
+                            # Continue checking later batches so no tail of the
+                            # selected archive is silently left unsubmitted.
+                            continue
                         if _re_module.search(
                             r"(?m)^\s*(?:[-*]\s*)?(?:المستخدم|الوكيل|رسالة المستخدم|رد الوكيل)\s*:",
                             candidate_text,
                         ):
                             synthesis_failed = True
                             provider_synthesis_rejection_reason = "dialogue_dump_rejected"
-                            break
+                            continue
                         candidate_text = _re_module.sub(
                             r"\[\s*تبادل محفوظ\s+\d+\s*\]\s*", "",
                             candidate_text,
@@ -1326,7 +1328,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                     except Exception as exc:
                         synthesis_failed = True
                         provider_synthesis_rejection_reason = type(exc).__name__
-                        break
+                        continue
 
                 if not synthesis_failed and synthesized_parts:
                     merged_paragraphs = []
