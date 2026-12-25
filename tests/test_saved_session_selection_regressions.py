@@ -425,7 +425,7 @@ def test_dialogue_restore_summary_uses_saved_topic_and_stop_point():
         },
     }
     summary = build_session_restore_summary(saved)
-    assert "الموضوع الحالي داخل هذا الحوار: النحت البارز" in summary
+    assert summary.startswith("# ملخص الجلسة: النحت البارز")
     assert "النحت البارز" in summary
     assert "نقطة التوقف:" in summary
     assert "قارن الحوار بين" in summary
@@ -1116,7 +1116,7 @@ def test_full_dialogue_report_keeps_user_and_assistant_evidence_separate():
     assert "رد الوكيل:" not in report
     assert "[التبادل" not in report
     assert "ثلاثة سنتيمترات" in report
-    assert "إمكان تشكيل الجبس" in report
+    assert "يمكن تشكيل الجبس بعد جفافه." in report
 
 
 def test_numbered_factual_question_uses_read_only_evidence_retrieval(monkeypatch):
