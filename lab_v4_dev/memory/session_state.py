@@ -2903,6 +2903,11 @@ def _dialogue_assistant_insight(exchange: dict) -> str:
         ("الفرق هو ", "يوضح الرد أن "),
         ("الفرق يكمن في ", "وضح الحوار أن الفرق يكمن في "),
     )
+    # A concise assistant sentence is already suitable as narrative prose.
+    # Preserve its exact wording instead of replacing it with a generic
+    # attribution that can obscure the actual information in the answer.
+    if len(text) <= 80:
+        return text.rstrip(" .،؛:!?؟") + ("." if not text.endswith(("؟", "!", ".")) else "")
     for prefix, replacement in prefixes:
         if normalized.startswith(prefix):
             remainder = text[len(prefix):].strip(" .،؛:!?؟")
@@ -3346,7 +3351,26 @@ def _build_dialogue_narrative_groups(
             or response_status in {"error", "failed", "denied", "unsupported", "needs_clarification"}
         ):
             continue
-        if linked_insights:
+        # Some paired insights are only provenance wrappers (for example,
+        # "مساهمة الرد في التبادل") and are intentionally suppressed by the
+        # narrative renderer. In that case retain the concise source answer;
+        # otherwise the assistant's only substantive contribution disappears.
+        renderable_linked_insights = []
+        for insight in linked_insights:
+            normalized_insight = insight.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+            if (
+                len(insight) >= 18
+                and not _is_dialogue_control_text(insight)
+                and not _is_generated_dialogue_label(insight)
+                and not any(marker in normalized_insight for marker in (
+                    "مساهمة الرد في التبادل", "انتهى التبادل بسؤال متابعة",
+                    "سؤال المتابعة:", "الموضوع الذي امكن استعادته هو",
+                    "لا توجد تفاصيل كافية عن اخر نقطة",
+                    "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+                ))
+            ):
+                renderable_linked_insights.append(insight)
+        if renderable_linked_insights:
             continue
         assistant_insight = _dialogue_assistant_insight(exchange)
         if assistant_insight and assistant_insight not in group["assistant"]:
@@ -3557,6 +3581,8 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
     if report_mode != "full":
         lines = [
             f"# ملخص الجلسة: {topic}",
+            "",
+            f"الموضوع الحالي داخل هذا الحوار: {topic}",
             "",
             "ما نوقش فعليًا في الحوار:",
         ]
