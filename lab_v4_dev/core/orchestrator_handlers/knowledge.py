@@ -114,6 +114,8 @@ def handle_cyber_explain(
             }
     # ─── كشف ملفات المشروع عبر project_index ───
     _project_file_code = None
+    _resolved_file_path = ""
+    _resolved_file_source = None
     
     if target and _explicit_file:
         _candidates = [
