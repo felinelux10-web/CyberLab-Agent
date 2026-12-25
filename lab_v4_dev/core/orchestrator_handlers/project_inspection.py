@@ -329,14 +329,41 @@ def handle_project_index(orchestrator, intent, *, target=None, raw=None):
                 "text": "\n".join(lines),
             }
 
-    # السلوك الأصلي: خريطة طبقات المشروع.
+    # خريطة طبقات المشروع. إذا تعذر تحميل الفهرس المحفوظ، ابنِ
+    # خريطة مؤقتة للقراءة فقط بدلاً من إسقاط الطلب بخطأ داخلي.
     from lab_v4_dev.awareness.project_index import get_layer_map
-    layers = get_layer_map()
-    lines  = ["خريطة المشروع:"]
-    for layer, files in layers.items():
+    try:
+        layers = get_layer_map()
+        source = "local_project_index"
+    except Exception:
+        try:
+            from lab_v4_dev.awareness.project_index import build_index
+            index = build_index()
+            layers = {}
+            for path, info in index.items():
+                layer = info.get("layer", "?")
+                layers.setdefault(layer, []).append(path)
+            source = "local_index_fallback"
+        except Exception as exc:
+            return {
+                "status": "failed",
+                "intent": intent,
+                "source": "local_project_index",
+                "failure_reason": "project_index_unavailable",
+                "text": f"تعذر بناء خريطة المشروع من الملفات المحلية: {type(exc).__name__}",
+            }
+    lines = ["خريطة المشروع:"]
+    if not layers:
+        lines.append("لا توجد ملفات مفهرسة في المشروع النشط.")
+    for layer, files in sorted(layers.items(), key=lambda item: str(item[0])):
         lines.append(f"  {layer:<12}: {len(files)} ملف")
-    return {"status":"success","intent":intent,
-            "text":"\n".join(lines)}
+    return {
+        "status": "success",
+        "intent": intent,
+        "source": source,
+        "text": "\n".join(lines),
+    }
+
 
 
 

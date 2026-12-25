@@ -57,7 +57,15 @@ def _extract_target(text: str) -> str:
     m = re.search(r"(?:^|\s)([~/][\w./_~-]+\.\w+)", text)
     if m:
         return _clean(m.group(1))
-    # ثانياً: مسار نسبي أو اسم ملف
+    # ثانياً: مسار مجلد صريح (مثل ~/external_projects/project-name).
+    # لا نعامل المسارات بلا امتداد كأهداف إلا في سياق مشروع/مجلد.
+    m = re.search(r"(?:^|\s)([~/][\w./_~-]+)(?=$|[\s,،؛])", text)
+    if m and any(
+        marker in normalize(text).casefold()
+        for marker in ("مشروع", "مجلد", "project", "folder")
+    ):
+        return _clean(m.group(1))
+    # ثالثاً: مسار نسبي أو اسم ملف
     m = re.search(r"(?<![؀-ۿ])([\w][\w./:-]*\.\w+)", text)
     if m:
         return _clean(m.group(0))
