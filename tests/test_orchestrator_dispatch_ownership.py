@@ -673,7 +673,9 @@ def test_compare_files_provider_denial_does_not_call_gateway(monkeypatch, tmp_pa
         "قارن بين a.py و b.py",
         route_decision=decision,
     )
-    assert result["status"] == "unavailable"
+    assert result["status"] == "success"
+    assert result["source"] == "local_static_analysis"
+    assert result["executed"] is False
 
 
 def test_session_report_keeps_current_session_summary_contract():
@@ -686,21 +688,40 @@ def test_session_report_keeps_current_session_summary_contract():
     assert len(result["time"]) == 16
 
 
-def test_project_report_provider_permission_is_enforced(monkeypatch):
+def test_project_report_uses_local_fallback_without_provider(monkeypatch):
     from types import SimpleNamespace
     import lab_v4_dev.core.orchestrator as orchestrator_module
-    from lab_v4_dev.core.orchestrator import Orchestrator
+    import lab_v4_dev.core.project_context as project_context
+    import lab_v4_dev.core.project_metadata as project_metadata
+    import lab_v4_dev.awareness.project_index as project_index
+    import lab_v4_dev.awareness.dependency_engine as dependency_engine
 
     monkeypatch.setattr(
         orchestrator_module, "ask",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("provider gate bypassed")),
     )
+    monkeypatch.setattr(
+        project_context, "get_active_project",
+        lambda: SimpleNamespace(name="test-project", root="/tmp/test-project"),
+    )
+    monkeypatch.setattr(
+        project_metadata, "ProjectMetadata",
+        lambda: SimpleNamespace(
+            get_current_phase=lambda: {"name": "test-phase"},
+            get_version=lambda: "test-version",
+        ),
+    )
+    monkeypatch.setattr(project_index, "get_layer_map", lambda: {})
+    monkeypatch.setattr(dependency_engine, "index_missing", lambda: True)
+
     decision = SimpleNamespace(route="L-EXEC", provider_allowed=False)
     result = _dispatch_through_registry(
         _fake_orchestrator(), Intent.PROJECT_REPORT, "", None, "اكتب تقرير المشروع",
         route_decision=decision,
     )
-    assert result["status"] == "unavailable"
+    assert result["status"] == "success"
+    assert result["source"] == "local_project_report"
+    assert "test-project" in result["text"]
 
 
 def test_context_report_keeps_project_metadata_and_task_snapshot(monkeypatch, tmp_path):

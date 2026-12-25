@@ -352,6 +352,39 @@ def handle_compare_files(orchestrator, intent, *, target=None, raw=None, authori
     summary = compare_sources(
         str(_full1), _c1, str(_full2), _c2,
     )
+
+    # Use a provider only when the route explicitly supplies an authorized
+    # callback. If it is absent or fails, the local structural comparison
+    # remains available and no gateway is contacted.
+    if callable(authorized_ask):
+        prompt = (
+            "قارن بين الملفين بناءً على الكود الحقيقي فقط. "
+            "لا تخترع معلومات أو علاقات.\n\n"
+            f"=== {_full1} ===\n{_c1[:6000]}\n\n"
+            f"=== {_full2} ===\n{_c2[:6000]}"
+        )
+        try:
+            provider_result = authorized_ask(
+                prompt,
+                system="أنت مساعد هندسي. قارن فقط بناءً على الكود المعطى.",
+                max_tokens=400,
+            )
+        except Exception:
+            provider_result = {}
+        if (
+            isinstance(provider_result, dict)
+            and provider_result.get("status") == "success"
+            and str(provider_result.get("text") or "").strip()
+        ):
+            return {
+                "status": "success",
+                "intent": intent,
+                "source": provider_result.get("provider_used") or "authorized_provider",
+                "executed": False,
+                "files": [str(_full1), str(_full2)],
+                "text": provider_result["text"],
+            }
+
     return {
         "status": "success",
         "intent": intent,

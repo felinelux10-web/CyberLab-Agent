@@ -157,6 +157,8 @@ def compare_sources(path_a: str, source_a: str, path_b: str, source_b: str) -> s
         "دوال الملف الأول فقط: " + (", ".join(sorted(functions_a - functions_b)[:20]) or "لا شيء"),
         "دوال الملف الثاني فقط: " + (", ".join(sorted(functions_b - functions_a)[:20]) or "لا شيء"),
         "الأصناف المشتركة: " + (", ".join(sorted(classes_a & classes_b)[:15]) or "لا توجد أسماء مشتركة"),
+        "أصناف الملف الأول: " + (", ".join(sorted(classes_a)[:15]) or "لا شيء"),
+        "أصناف الملف الثاني: " + (", ".join(sorted(classes_b)[:15]) or "لا شيء"),
         "استيرادات مشتركة: " + (", ".join(sorted(imports_a & imports_b)[:15]) or "لا شيء"),
         "استيرادات خاصة بالأول: " + (", ".join(sorted(imports_a - imports_b)[:15]) or "لا شيء"),
         "استيرادات خاصة بالثاني: " + (", ".join(sorted(imports_b - imports_a)[:15]) or "لا شيء"),

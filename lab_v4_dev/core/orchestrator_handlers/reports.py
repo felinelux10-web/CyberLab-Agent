@@ -18,7 +18,33 @@ def handle_session_report(orchestrator, intent, *, target=None, raw=None):
 
 
 def handle_project_reports(orchestrator, intent, *, target=None, raw=None, authorized_ask=None):
-    """Build a grounded project report locally; never require provider access."""
+    """Prefer grounded local facts; use a provider only through an authorized callback."""
+    if callable(authorized_ask):
+        from lab_v4_dev.awareness.project_memory import load_memory
+        from lab_v4_dev.awareness.knowledge_retriever import resolve_project_scope
+        from lab_v4_dev.config.provider_config import get_active_provider
+        from lab_v4_dev.llm.prompt_builder import build_project_context
+        try:
+            system = build_project_context(
+                question=raw,
+                intent=intent,
+                project_scope=resolve_project_scope(raw, intent=intent),
+            )
+            provider_result = authorized_ask(raw, system=system, max_tokens=400)
+        except Exception:
+            provider_result = {}
+        if (
+            isinstance(provider_result, dict)
+            and provider_result.get("status") == "success"
+            and str(provider_result.get("text") or "").strip()
+        ):
+            return {
+                "status": "success",
+                "intent": intent,
+                "source": provider_result.get("provider_used") or get_active_provider(),
+                "text": provider_result["text"],
+            }
+
     from lab_v4_dev.core.project_context import get_active_project
     from lab_v4_dev.core.project_metadata import ProjectMetadata
     from lab_v4_dev.awareness.project_index import get_layer_map
@@ -46,7 +72,10 @@ def handle_project_reports(orchestrator, intent, *, target=None, raw=None, autho
     except Exception:
         critical = []
     try:
-        tasks = orchestrator.services.memory.recent_tasks(8)
+        memory_service = getattr(
+            getattr(orchestrator, "services", None), "memory", None
+        ) or getattr(getattr(orchestrator, "agent", None), "memory", None)
+        tasks = memory_service.recent_tasks(8) if memory_service else []
     except Exception:
         tasks = []
 
