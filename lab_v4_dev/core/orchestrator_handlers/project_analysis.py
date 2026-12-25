@@ -75,8 +75,14 @@ def handle_dependents_query(orchestrator, intent, *, target=None, raw=None):
 def handle_dependencies(orchestrator, intent, *, target=None, raw=None):
     from lab_v4_dev.awareness.dependency_engine import what_imports
     import re
-    m = re.search(r"[\w./]+\.py", raw)
-    q = m.group(0) if m else target or raw
+    m = re.search(r"[\w./]+\.py", str(raw or ""))
+    q = m.group(0) if m else target
+    if not q:
+        return {
+            "status": "needs_target",
+            "intent": intent,
+            "text": "حدد مسار ملف Python الذي تريد معرفة اعتمادياته.",
+        }
     deps = what_imports(q)
     if not deps:
         return {"status":"success","intent":intent,
@@ -94,8 +100,14 @@ def handle_dependencies(orchestrator, intent, *, target=None, raw=None):
 def handle_impact_chain_query(orchestrator, intent, *, target=None, raw=None):
     from lab_v4_dev.awareness.dependency_engine import get_impact_chain
     import re
-    m = re.search(r"[\w./]+\.py", raw)
-    q = m.group(0) if m else target or raw
+    m = re.search(r"[\w./]+\.py", str(raw or ""))
+    q = m.group(0) if m else target
+    if not q:
+        return {
+            "status": "needs_target",
+            "intent": intent,
+            "text": "حدد مسار ملف Python لتحليل سلسلة التأثير.",
+        }
     chain = get_impact_chain(q)
     lines = [f"تحليل التأثير الشامل لـ {q}:"]
     lines.append(f"\nالتأثير المباشر ({len(chain['direct'])}):")
@@ -117,8 +129,14 @@ def handle_criticality_query(orchestrator, intent, *, target=None, raw=None):
     sys.path.insert(0, "lab_v4_dev/awareness")
     from lab_v4_dev.awareness.query_engine import query_file, risk_level
     sys.path.insert(0, "lab_v4_dev/awareness")
-    m = re.search(r"[\w./]+\.py", raw)
-    q = m.group(0) if m else target or raw
+    m = re.search(r"[\w./]+\.py", str(raw or ""))
+    q = m.group(0) if m else target
+    if not q:
+        return {
+            "status": "needs_target",
+            "intent": intent,
+            "text": "حدد مسار ملف Python لتقييم خطورته.",
+        }
     result = query_file(q)
     score = result["risk_score"]
     level = result["risk_level"]

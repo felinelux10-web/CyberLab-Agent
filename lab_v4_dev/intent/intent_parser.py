@@ -950,6 +950,26 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
             "semantic_pattern": "EXPLICIT_EXTERNAL_PROJECT_READ",
         }
 
+    # Explicit file-analysis noun phrases outrank the generic social fallback.
+    # A file path is the concrete evidence that turns these into project work.
+    _file_query_routes = (
+        (("ما هي اعتماديات ", "ما اعتماديات ", "اعتماديات ملف ", "اعتماديات "), Intent.DEPENDENCIES),
+        (("تحليل تاثير شامل ", "تاثير شامل "), Intent.IMPACT_CHAIN_QUERY),
+        (("درجه خطوره ", "مستوى خطوره ", "كم خطوره ", "خطوره "), Intent.CRITICALITY_QUERY),
+    )
+    for _prefixes, _file_intent in _file_query_routes:
+        if normalized_request.startswith(_prefixes):
+            return {
+                "intent": _file_intent,
+                "target": _extract_target(user_input),
+                "context": detect_context(user_input),
+                "confidence": 0.98,
+                "raw": user_input,
+                "source": "explicit_project_file_query",
+                "entity_type": "FILE",
+                "semantic_pattern": "EXPLICIT_PROJECT_FILE_QUERY",
+            }
+
     if normalized_request == "افحص ملفات المشروع" or (
         normalized_request.startswith("اقرا ")
         or normalized_request.startswith("اقرأ ")

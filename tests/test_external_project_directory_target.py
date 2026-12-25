@@ -61,3 +61,14 @@ def test_file_dependency_impact_and_risk_phrases_resolve_to_local_intents():
         result = parse(text)
         assert result["intent"] == expected, (text, result)
         assert result["target"] == "lab_v4_dev/memory/db.py", (text, result)
+
+
+
+def test_dependency_and_impact_handlers_request_a_file_when_target_is_missing():
+    from lab_v4_dev.core.orchestrator_handlers.project_analysis import (
+        handle_dependencies, handle_impact_chain_query, handle_criticality_query,
+    )
+
+    assert handle_dependencies(object(), Intent.DEPENDENCIES, raw="اعتماديات")["status"] == "needs_target"
+    assert handle_impact_chain_query(object(), Intent.IMPACT_CHAIN_QUERY, raw="تأثير شامل")["status"] == "needs_target"
+    assert handle_criticality_query(object(), Intent.CRITICALITY_QUERY, raw="خطورة")["status"] == "needs_target"
