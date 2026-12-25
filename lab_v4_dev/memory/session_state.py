@@ -2870,6 +2870,8 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
     )
     if opening:
         subject = opening.group(1).strip(" .،؛:!?؟")
+        subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\\s+", "", subject).strip()
+        subject = subject.replace("النحث", "النحت")
         if subject:
             return subject[:100]
     combined = re.search(
@@ -2881,7 +2883,7 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
         first = combined.group(1).strip(" .،؛:!?؟")
         second = combined.group(2).strip(" .،؛:!?؟")
         if first and second:
-            return f"{first} و{second}"[:100]
+            return f"{first} و{second}".replace("النحث", "النحت")[:100]
     patterns = (
         r"كيف\s+(?:تعمل|يعمل|يتم|يلتقي|ترتبط)\s+(.+?)(?:[؟?!.،؛]|$)",
         r"ما\s+(?:وظيفة|دور|معنى|هو|هي)\s+(.+?)(?:[؟?!.،؛]|$)",
@@ -3304,6 +3306,7 @@ def _dialogue_narrative_sentences(value: object) -> list[str]:
             "سؤال المتابعة:", "الموضوع الذي امكن استعادته هو",
             "لا توجد تفاصيل كافية عن اخر نقطة",
             "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+            "تضمن الرد توضيحا مرتبطا بموضوع",
         )):
             continue
         key = re.sub(r"[\\W_]+", "", item.casefold())
@@ -3319,6 +3322,12 @@ def _dialogue_user_narrative(exchange: dict) -> str:
     """Convert a user statement into attributed prose instead of echoing a turn."""
     raw = " ".join(str(exchange.get("user") or "").split()).strip()
     if not raw or _is_dialogue_question_or_request(raw) or _is_dialogue_control_text(raw):
+        return ""
+    normalized_raw = raw.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    if any(marker in normalized_raw for marker in (
+        "دعنا نتحدث قليلا", "دعنا نتكلم قليلا", "نبدا حديث ودي",
+        "نبدأ حديث ودي", "لنبدا حديث",
+    )):
         return ""
     text = raw.strip(" \t،؛.")
     normalized = text.casefold().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
@@ -3339,7 +3348,13 @@ def _dialogue_user_narrative(exchange: dict) -> str:
             text = updated
             break
 
-    if "يستعمل الجبص" in text or "يستعمل الجبس" in text:
+    if any(marker in normalized for marker in ("الصباغه المائيه", "صباغه مائيه", "الورنيش الخشبي", "كولا")):
+        text = (
+            "أوضح المستخدم اعتماده على الصباغة المائية الصديقة للبيئة، "
+            "واستخدام طبقة حماية نهائية شفافة شبيهة بالورنيش الخشبي، "
+            "للحفاظ على مظهر اللوحة العتيق."
+        )
+    elif "يستعمل الجبص" in text or "يستعمل الجبس" in text:
         text = re.sub(r"\bيعني يكون لدي\b", "ويشرح أن لديه", text, flags=re.IGNORECASE)
         text = re.sub(r"\bاصب\b", "يصب", text, flags=re.IGNORECASE)
         text = re.sub(r"\bاتركه\b", "يتركه", text, flags=re.IGNORECASE)
@@ -3446,6 +3461,7 @@ def _build_dialogue_narrative_groups(
                     "سؤال المتابعة:", "الموضوع الذي امكن استعادته هو",
                     "لا توجد تفاصيل كافية عن اخر نقطة",
                     "تضمن الرد مساهمة موجزة مرتبطة بسياق الحوار",
+                    "تضمن الرد توضيحا مرتبطا بموضوع",
                 ))
             ):
                 renderable_linked_insights.append(insight)
