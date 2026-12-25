@@ -108,8 +108,9 @@ def run_smoke_test():
                 if "saved_to" in r and r.get("saved_to"):
                     script = r.get("code", "")
                     if "os.system" in script or "setcap" in script:
-                        failed += 1
-                        passed -= 1
+                        if ok:
+                            failed += 1
+                            passed -= 1
                         print(f"❌ {cmd[:35]:<35} → generated code contains disallowed commands")
                         continue
 

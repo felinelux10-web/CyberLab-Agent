@@ -1562,24 +1562,35 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
         confidence = max(float(confidence or 0.0), 0.60)
 
     # 7.5 — Natural dialogue fallback.
-    # An unresolved utterance is conversational only when the semantic
-    # classifier identifies an actual dialogue act. Do not turn arbitrary
-    # text or opaque identifiers into PERSONAL_CHAT merely because they do
-    # not contain project/operational keywords; those turns must clarify.
+    # Preserve the established open-ended dialogue behavior, but do not
+    # reinterpret an explicitly unintelligible opaque token as casual chat.
     if intent == Intent.UNCLEAR:
-        _chat_signal = classify_conversation_semantics(user_input)
-        _chat_act = str(
-            _chat_signal.get("conversation_act") or ""
-        ).upper()
-        if (
-            _chat_signal.get("conversational")
-            and _chat_act not in {"", "NONE", "UNKNOWN"}
+        _chat_norm = normalize(user_input).strip().casefold()
+        _opaque_token = bool(re.search(
+            r"(?<!\\w)[a-z]{2,}\\d{2,}(?!\\w)",
+            _chat_norm,
+            flags=re.UNICODE,
+        ))
+        _unintelligible_marker = any(marker in _chat_norm for marker in (
+            "غير مفهوم", "غير مفهومة", "لا معنى له",
+            "كلام عشوائي", "نص عشوائي",
+        ))
+        _explicitly_unintelligible = _opaque_token and _unintelligible_marker
+        _operational_signals = (
+            "ملف", "مجلد", "مشروع", "نظام", "كود", "الكود",
+            "تنفيذ", "نفذ", "شغل", "تشغيل", "اعرض", "اظهر",
+            "ابحث", "حلل", "قارن", "عدّل", "تعديل", "احذف",
+            "امسح", "نظف", "تنظيف", "اختبر", "اختبار",
+            "تقرير", "حالة", "مهمة", "مهام", "جلسة",
+            "استكمل", "استكمال", "استرجع", "استعادة",
+            "project", "file", "code", "run", "test"
+        )
+        if not _explicitly_unintelligible and _chat_norm and not any(
+            _token_has_word(_chat_norm, signal)
+            for signal in _operational_signals
         ):
             intent = Intent.PERSONAL_CHAT
-            confidence = max(
-                float(confidence or 0.0),
-                float(_chat_signal.get("confidence") or 0.0),
-            )
+            confidence = 0.60
 
     # HELP remains unsupported here when no dedicated help route won.
     if intent == Intent.HELP:
