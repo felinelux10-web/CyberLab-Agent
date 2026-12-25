@@ -110,10 +110,13 @@ def _matches_active_saved_report_followup(text: str, selector_kind: str) -> bool
         "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
         "نقطة التوقف", "استئناف الحوار",
     ))
+    normalized_selector_kind = str(selector_kind or "none").casefold()
+    if normalized_selector_kind not in {"none", "reference"}:
+        return False
     return bool(
         has_followup_intent
         and (
-            str(selector_kind or "none").casefold() == "none"
+            normalized_selector_kind == "none"
             or references_report
         )
     )
