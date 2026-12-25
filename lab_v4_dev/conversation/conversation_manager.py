@@ -1665,10 +1665,16 @@ class ConversationManager:
             normalized_followup = normalize_text(user_input)
             followup_references_active_report = any(marker in normalized_followup for marker in (
                 "ذلك الحوار", "ذلك النقاش", "الجلسة المحفوظة الخاصة بذلك الحوار",
+                "فيها", "بها", "به", "لها", "منها", "هذه الجلسة",
+                "الجلسة نفسها", "الحوار نفسه", "هذا الحوار",
             ))
             active_report_followup = bool(pending_saved_session_selection) or (
                 (
                     explicit_session_selector.get("kind") == "none"
+                    or (
+                        explicit_session_selector.get("kind") == "reference"
+                        and followup_references_active_report
+                    )
                     or followup_references_active_report
                 )
                 and any(marker in normalized_followup for marker in (
@@ -1678,14 +1684,19 @@ class ConversationManager:
                     "ماذا عن", "تقرير", "تقريرا", "تقريرًا",
                     "الموضوعات", "موضوعات", "الافكار", "الأفكار",
                     "ماذا ناقشنا", "ما ناقشنا", "النتائج", "النقاط المتبقية",
+                    "النقاط", "اهم النقاط", "أهم النقاط",
+                    "ماذا كنا نقول", "ما كنا نقول", "ماذا قلنا",
+                    "ما اخر ما قلته", "اخر ما قلته", "اخر ما قلت لك",
                     "ذلك الحوار", "هذا الحوار", "الحوار السابق", "ذلك النقاش",
                     "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
+                    "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
                     "نقطة التوقف", "استئناف الحوار",
                 ))
             )
             active_report_continue = active_report_followup and any(
                 marker in normalized_followup for marker in (
                     "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
+                    "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
                     "نقطة التوقف", "استئناف الحوار",
                 )
             )
