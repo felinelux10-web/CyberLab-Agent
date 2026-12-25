@@ -1836,4 +1836,12 @@ def test_saved_search_keeps_metadata_fallback_when_no_transcript_exists(monkeypa
     assert len(result["sessions"]) == 1
     assert "الفن التشكيلي والنحت البارز" in result["text"]
 
+def test_saved_session_restore_recognizes_common_mobile_arabic_typos():
+    selected = session_selector("غصترجع الجلسة المحفوضة رقم 70")
+    contract = session_route_contract("غصترجع الجلسة المحفوضة رقم 70")
+
+    assert selected["kind"] == "number"
+    assert selected["number"] == 70
+    assert contract["kind"] == "number"
+    assert contract["number"] == 70
 
