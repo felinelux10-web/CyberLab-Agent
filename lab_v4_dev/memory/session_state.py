@@ -2893,6 +2893,7 @@ def _dialogue_exchange_subject(exchange: dict) -> str:
         match = re.search(pattern, user_text, flags=re.IGNORECASE)
         if match:
             subject = " ".join(match.group(1).split()).strip(" .،؛:!?؟")
+            subject = re.sub(r"^(?:موضوع|الموضوع|فكرة)\\s+", "", subject).strip()
             if subject and not _is_dialogue_control_text(subject):
                 return subject[:100]
     return ""
@@ -3395,11 +3396,8 @@ def _build_dialogue_narrative_groups(
     for exchange_position, exchange in enumerate(exchanges, 1):
         if not isinstance(exchange, dict) or _is_dialogue_control_exchange(exchange):
             continue
-        target = " ".join(str(exchange.get("target") or "").split()).strip()
-        if (
-            not target or _is_dialogue_control_text(target)
-            or _is_generated_dialogue_label(target)
-        ):
+        target = _dialogue_exchange_subject(exchange)
+        if not target:
             target = fallback_topic or "الموضوع العام"
         key = re.sub(r"\s+", " ", target.casefold()).strip()
         if key not in positions:
