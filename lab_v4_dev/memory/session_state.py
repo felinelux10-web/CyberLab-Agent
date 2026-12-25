@@ -3350,7 +3350,7 @@ def _dialogue_user_narrative(exchange: dict) -> str:
             text = updated
             break
 
-    if any(marker in normalized for marker in ("الصباغه المائيه", "صباغه مائيه", "الورنيش الخشبي", "كولا")):
+    if any(marker in normalized for marker in ("الصباغه المائيه", "صباغه مائيه")):
         text = (
             "أوضح المستخدم اعتماده على الصباغة المائية الصديقة للبيئة، "
             "واستخدام طبقة حماية نهائية شفافة شبيهة بالورنيش الخشبي، "
