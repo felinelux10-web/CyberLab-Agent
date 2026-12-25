@@ -114,6 +114,18 @@ def run_smoke_test():
                         continue
 
                 print(f"{icon} {cmd[:35]:<35} → {status}")
+                if cmd == "اقرأ مشروع ~/external_projects/dynamic-lab-app":
+                    # Reading an external project changes the active project.
+                    # Restore the base project before CyberLab-specific checks.
+                    restored = agent.run("ارجع للمشروع الأساسي")
+                    if restored.get("status") != "success":
+                        failed += 1
+                        print(
+                            "   project restore failed:",
+                            repr({k: restored.get(k) for k in (
+                                "status", "reason", "failure_reason", "text",
+                            )}),
+                        )
                 if not ok:
                     details = {
                         key: r.get(key)

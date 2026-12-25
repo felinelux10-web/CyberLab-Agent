@@ -48,3 +48,16 @@ def test_file_dependency_impact_and_risk_phrases_resolve_to_local_intents():
         result = parse(text)
         assert result["intent"] == expected, (text, result)
         assert result["target"] == "lab_v4_dev/memory/db.py", (text, result)
+
+
+
+def test_file_dependency_impact_and_risk_phrases_resolve_to_local_intents():
+    cases = (
+        ("اعتماديات lab_v4_dev/memory/db.py", Intent.DEPENDENCIES),
+        ("تأثير شامل lab_v4_dev/memory/db.py", Intent.IMPACT_CHAIN_QUERY),
+        ("خطورة lab_v4_dev/memory/db.py", Intent.CRITICALITY_QUERY),
+    )
+    for text, expected in cases:
+        result = parse(text)
+        assert result["intent"] == expected, (text, result)
+        assert result["target"] == "lab_v4_dev/memory/db.py", (text, result)
