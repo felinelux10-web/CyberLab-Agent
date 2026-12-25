@@ -18,32 +18,79 @@ def handle_session_report(orchestrator, intent, *, target=None, raw=None):
 
 
 def handle_project_reports(orchestrator, intent, *, target=None, raw=None, authorized_ask=None):
-    if authorized_ask is None:
-        return {
-            "status": "unavailable",
-            "intent": intent,
-            "source": "provider_policy",
-            "text": "بوابة المزود المصرح بها غير متاحة لهذا المسار.",
-        }
-
-    from lab_v4_dev.awareness.project_memory import load_memory
-    from lab_v4_dev.awareness.knowledge_retriever import resolve_project_scope
-    from lab_v4_dev.config.provider_config import get_active_provider
-    from lab_v4_dev.llm.prompt_builder import build_project_context
-
-    memory = load_memory()
-    total = memory.get("total_files", 0)
-    system = build_project_context(
-        question=raw,
-        intent=intent,
-        project_scope=resolve_project_scope(raw, intent=intent),
+    """Build a grounded project report locally; never require provider access."""
+    from lab_v4_dev.core.project_context import get_active_project
+    from lab_v4_dev.core.project_metadata import ProjectMetadata
+    from lab_v4_dev.awareness.project_index import get_layer_map
+    from lab_v4_dev.awareness.dependency_engine import (
+        get_entry_points, get_critical_files, index_missing,
     )
-    result = authorized_ask(raw, system=system, max_tokens=400)
+
+    project = get_active_project()
+    metadata = ProjectMetadata()
+    phase = metadata.get_current_phase() or {}
+    try:
+        layers = get_layer_map() or {}
+    except Exception:
+        layers = {}
+    try:
+        missing_index = bool(index_missing())
+    except Exception:
+        missing_index = not bool(layers)
+    try:
+        entries = list(get_entry_points() or []) if not missing_index else []
+    except Exception:
+        entries = []
+    try:
+        critical = list(get_critical_files() or [])[:8] if not missing_index else []
+    except Exception:
+        critical = []
+    try:
+        tasks = orchestrator.services.memory.recent_tasks(8)
+    except Exception:
+        tasks = []
+
+    indexed_files = {
+        str(path)
+        for group in layers.values()
+        for path in (group or [])
+    }
+    lines = [
+        "=== تقرير المشروع المحلي ===",
+        f"المشروع: {project.name}",
+        f"المسار النشط: {project.root}",
+        f"الإصدار: {metadata.get_version()}",
+        f"المرحلة: {phase.get('name', 'غير محددة') if isinstance(phase, dict) else str(phase or 'غير محددة')}",
+        f"الملفات المفهرسة: {len(indexed_files)}" if layers else "الملفات المفهرسة: لا يوجد فهرس متاح حالياً",
+    ]
+    if layers:
+        lines.append("الطبقات:")
+        for layer, files in sorted(layers.items(), key=lambda item: str(item[0])):
+            lines.append(f"- {layer}: {len(files or [])} ملف")
+    if entries:
+        lines.append("نقاط الدخول:")
+        lines.extend(f"- {item}" for item in entries[:8])
+    if critical:
+        lines.append("الملفات الحرجة:")
+        lines.extend(f"- {item}" for item in critical)
+    if tasks:
+        lines.append("آخر عمليات العمل المسجلة:")
+        for task in tasks:
+            lines.append(
+                f"- [{task.get('status', 'unknown')}] "
+                f"{str(task.get('intent') or task.get('plan') or '')[:100]}"
+            )
+    else:
+        lines.append("لا توجد عمليات عمل حديثة مسجلة في مخزن الجلسة.")
+    lines.append("مصدر التقرير: بيانات المشروع المحلية والفهرس والسجل؛ لم يُستدعَ مزوّد خارجي.")
     return {
-        "status": result["status"],
+        "status": "success",
         "intent": intent,
-        "source": result.get("provider_used", get_active_provider()),
-        "text": result.get("text", ""),
+        "source": "local_project_report",
+        "text": "\n".join(lines),
+        "files_count": len(indexed_files),
+        "entry_points": entries,
+        "critical_files": critical,
     }
 
 

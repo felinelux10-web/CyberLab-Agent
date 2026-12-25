@@ -66,12 +66,6 @@ def handle_cyber_explain(
 ):
     import os
     from lab_v4_dev.config.provider_config import get_active_provider
-    if authorized_ask is None:
-        return {
-            "status": "unavailable", "intent": intent,
-            "source": "provider_policy",
-            "text": "بوابة المزود المصرح بها غير متاحة لهذا المسار.",
-        }
     from lab_v4_dev.awareness.knowledge_base import search, store, hit
     is_continuation = context_transition in {
         "continue", "restore", "reference", "clarification",
@@ -131,8 +125,11 @@ def handle_cyber_explain(
         for _c in _candidates:
             if os.path.exists(_c):
                 try:
-                    _project_file_code = open(_c, encoding="utf-8").read()[:3000]
-                except:
+                    with open(_c, encoding="utf-8") as _handle:
+                        _resolved_file_source = _handle.read()
+                    _resolved_file_path = _c
+                    _project_file_code = _resolved_file_source[:3000]
+                except OSError:
                     pass
                 break
     
@@ -149,10 +146,10 @@ def handle_cyber_explain(
                     if os.path.basename(_path) == os.path.basename(target):
                         _real = _info.get("path", "")
                         if _real and os.path.exists(_real):
-                            _code = open(
-                                _real,
-                                encoding="utf-8"
-                            ).read()[:3000]
+                            with open(_real, encoding="utf-8") as _handle:
+                                _resolved_file_source = _handle.read()
+                            _resolved_file_path = _real
+                            _code = _resolved_file_source[:3000]
     
                             _functions = _info.get("functions", [])
                             _role = _info.get("role", "")
@@ -175,6 +172,41 @@ def handle_cyber_explain(
             except Exception:
                 pass
     
+    # A file explanation can be grounded locally without granting provider access.
+    if authorized_ask is None:
+        if _resolved_file_source is not None:
+            from lab_v4_dev.core.local_code_summary import summarize_source
+            local_text = summarize_source(
+                _resolved_file_source,
+                path=_resolved_file_path or str(target or ""),
+            )
+            orchestrator.context.current_subject = raw
+            return {
+                "status": "success",
+                "intent": intent,
+                "source": "local_static_analysis",
+                "executed": False,
+                "text": local_text,
+                "pending_save": raw,
+                "pending_confirmation": {"kind": "save_kb", "topic": raw},
+                "save_prompt": "هل تحفظ هذا الملخص المحلي في الذاكرة؟ (نعم / لا / تجاوز)",
+            }
+        if _explicit_file:
+            return {
+                "status": "failed",
+                "intent": intent,
+                "source": "local_evidence_missing",
+                "executed": False,
+                "text": f"لم أتمكن من قراءة الملف المحدد محلياً: {target}",
+            }
+        return {
+            "status": "unavailable",
+            "intent": intent,
+            "source": "provider_policy",
+            "executed": False,
+            "text": "لا توجد مادة محلية كافية لهذا الشرح، ولم يُسمح باستدعاء مزوّد خارجي.",
+        }
+
     # ─── البصمة الشخصية ───
     try:
         from lab_v4_dev.user_data.profile_loader import load_profile

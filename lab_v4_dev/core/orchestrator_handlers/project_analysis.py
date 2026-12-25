@@ -229,13 +229,7 @@ def handle_file_impact(orchestrator, intent, *, target=None, raw=None):
 
 
 def handle_compare_files(orchestrator, intent, *, target=None, raw=None, authorized_ask=None):
-    if authorized_ask is None:
-        return {
-            "status": "unavailable", "intent": intent,
-            "source": "provider_policy",
-            "text": "بوابة المزود المصرح بها غير متاحة لهذا المسار.",
-        }
-    from lab_v4_dev.config.provider_config import get_active_provider
+    # Comparison is deterministic and local: it needs only the two source files.
     # Resolve comparison operands through the canonical project index.
     # This follows the same project-file resolution contract used by
     # READ_FILE and avoids stale/static inventory snapshots.
@@ -353,33 +347,18 @@ def handle_compare_files(orchestrator, intent, *, target=None, raw=None, authori
             "message": str(_e),
         }
 
-    prompt = (
-        "قارن بين هذين الملفين من مشروع Python:\n\n"
-        f"=== {_full1} ===\n{_c1[:6000]}\n\n"
-        f"=== {_full2} ===\n{_c2[:6000]}\n\n"
-        "أجب بالعربية: ما الفروقات الرئيسية "
-        "في الوظيفة والمسؤولية؟"
-    )
+    from lab_v4_dev.core.local_code_summary import compare_sources
 
-    system = (
-        "أنت مساعد هندسي. قارن فقط بناءً على الكود المعطى. "
-        "لا تخترع معلومات."
+    summary = compare_sources(
+        str(_full1), _c1, str(_full2), _c2,
     )
-
-    result = authorized_ask(
-        prompt,
-        system=system,
-        max_tokens=400
-    )
-
     return {
-        "status": result["status"],
+        "status": "success",
         "intent": intent,
-        "source": result.get(
-            "provider_used",
-            get_active_provider()
-        ),
-        "text": result.get("text", ""),
+        "source": "local_static_analysis",
+        "executed": False,
+        "files": [str(_full1), str(_full2)],
+        "text": summary,
     }
 
 
