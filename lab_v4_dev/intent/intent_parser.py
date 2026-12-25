@@ -935,6 +935,21 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
                 else ""
             ),
         }
+    if normalized_request.startswith((
+        "اقرا مشروع ", "اقرأ مشروع ", "افهم مشروع ",
+        "حلل مشروع خارجي ",
+    )):
+        return {
+            "intent": Intent.READ_EXTERNAL_PROJECT,
+            "target": _extract_target(user_input),
+            "context": detect_context(user_input),
+            "confidence": 0.98,
+            "raw": user_input,
+            "source": "explicit_external_project_operation",
+            "entity_type": "PROJECT",
+            "semantic_pattern": "EXPLICIT_EXTERNAL_PROJECT_READ",
+        }
+
     if normalized_request == "افحص ملفات المشروع" or (
         normalized_request.startswith("اقرا ")
         or normalized_request.startswith("اقرأ ")
