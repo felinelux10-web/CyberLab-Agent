@@ -1845,3 +1845,28 @@ def test_saved_session_restore_recognizes_common_mobile_arabic_typos():
     assert contract["kind"] == "number"
     assert contract["number"] == 70
 
+def test_active_saved_dialogue_followups_keep_anaphoric_questions_on_selected_session():
+    from lab_v4_dev.conversation.conversation_manager import (
+        _matches_active_saved_report_followup,
+    )
+
+    cases = (
+        "ماذا كنا نقول فيها",
+        "ماهي اهم النقاط التي ناقشناها فيها",
+        "ما آخر ما قلته لي فيها",
+        "اكمل النقاش من اخر نقطة توقفنا فيها",
+    )
+    for request in cases:
+        assert _matches_active_saved_report_followup(request, "reference"), request
+
+
+def test_active_saved_dialogue_followup_does_not_capture_unrelated_or_new_session_requests():
+    from lab_v4_dev.conversation.conversation_manager import (
+        _matches_active_saved_report_followup,
+    )
+
+    assert not _matches_active_saved_report_followup("مرحبا", "none")
+    assert not _matches_active_saved_report_followup(
+        "ماهي اهم النقاط التي ناقشناها فيها", "id"
+    )
+
