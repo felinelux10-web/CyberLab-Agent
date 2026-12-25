@@ -64,6 +64,7 @@ def test_unrecognized_nonconversational_input_remains_unclear_and_clarifies():
 
     assert parsed["intent"] == Intent.UNCLEAR
     assert parsed["conversation_act"] == "NONE"
+    assert parsed["semantic_pattern"] == "OPAQUE_UNINTELLIGIBLE_INPUT"
 
     manager = _manager()
     decision = manager.finalize_route(

@@ -212,10 +212,15 @@ class ConversationManager:
         elif act in {"SOCIAL_GREETING", "SOCIAL_CLOSING"}:
             # A greeting addressed to the agent remains a social turn.
             route = "L-SOCIAL"
-        elif intent_value in {"unknown", "unclear", ""} and act in {"NONE", "UNKNOWN", ""}:
-            # An unresolved semantic label is not authorization to execute
-            # or to invoke a provider. Contextual/social acts are handled by
-            # their explicit branches; a genuinely unclear turn must clarify.
+        elif (
+            intent_value in {"unknown", ""}
+            or (
+                intent_value == "unclear"
+                and parsed.get("semantic_pattern") == "OPAQUE_UNINTELLIGIBLE_INPUT"
+            )
+        ) and act in {"NONE", "UNKNOWN", ""}:
+            # Unknown turns and explicitly malformed opaque input must clarify;
+            # other UNCLEAR turns retain their established conversational owner.
             route = "CLARIFY"
         elif response_attributes.get("dialogue_context_reference"):
             # Meta-questions about what the user meant or why the dialogue drifted

@@ -1576,6 +1576,8 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
             "كلام عشوائي", "نص عشوائي",
         ))
         _explicitly_unintelligible = _opaque_token and _unintelligible_marker
+        if _explicitly_unintelligible:
+            semantic_pattern = "OPAQUE_UNINTELLIGIBLE_INPUT"
         _operational_signals = (
             "ملف", "مجلد", "مشروع", "نظام", "كود", "الكود",
             "تنفيذ", "نفذ", "شغل", "تشغيل", "اعرض", "اظهر",
