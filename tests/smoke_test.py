@@ -56,7 +56,8 @@ TESTS = [
 ]
 
 def run_smoke_test():
-    print("=== CyberLab Smoke Test v6.1 — Series 1-9 ===")
+    print("=== CyberLab Smoke Test v6.2 — Series 1-9 ===")
+    print("NOTE: live database/session state is used; safe_apply may create snapshots.")
     agent = Agent()
     passed = 0
     failed = 0
@@ -119,7 +120,9 @@ def run_smoke_test():
                     # Restore the base project before CyberLab-specific checks.
                     restored = agent.run("ارجع للمشروع الأساسي")
                     if restored.get("status") != "success":
-                        failed += 1
+                        if ok:
+                            passed -= 1
+                            failed += 1
                         print(
                             "   project restore failed:",
                             repr({k: restored.get(k) for k in (
