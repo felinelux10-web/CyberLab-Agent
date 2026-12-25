@@ -1562,25 +1562,24 @@ def _interpret(user_input: str, *, context_entity: dict | None = None) -> dict:
         confidence = max(float(confidence or 0.0), 0.60)
 
     # 7.5 — Natural dialogue fallback.
-    # Reuse PERSONAL_CHAT for inputs that remain UNCLEAR only when
-    # they contain no explicit operational/system/project signal.
+    # An unresolved utterance is conversational only when the semantic
+    # classifier identifies an actual dialogue act. Do not turn arbitrary
+    # text or opaque identifiers into PERSONAL_CHAT merely because they do
+    # not contain project/operational keywords; those turns must clarify.
     if intent == Intent.UNCLEAR:
-        _chat_norm = normalize(user_input).strip()
-        _operational_signals = (
-            "ملف", "مجلد", "مشروع", "نظام", "كود", "الكود",
-            "تنفيذ", "نفذ", "شغل", "تشغيل", "اعرض", "اظهر",
-            "ابحث", "حلل", "قارن", "عدّل", "تعديل", "احذف",
-            "امسح", "نظف", "تنظيف", "اختبر", "اختبار",
-            "تقرير", "حالة", "مهمة", "مهام", "جلسة",
-            "استكمل", "استكمال", "استرجع", "استعادة",
-            "project", "file", "code", "run", "test"
-        )
-        if _chat_norm and not any(
-            _token_has_word(_chat_norm, signal)
-            for signal in _operational_signals
+        _chat_signal = classify_conversation_semantics(user_input)
+        _chat_act = str(
+            _chat_signal.get("conversation_act") or ""
+        ).upper()
+        if (
+            _chat_signal.get("conversational")
+            and _chat_act not in {"", "NONE", "UNKNOWN"}
         ):
             intent = Intent.PERSONAL_CHAT
-            confidence = 0.60
+            confidence = max(
+                float(confidence or 0.0),
+                float(_chat_signal.get("confidence") or 0.0),
+            )
 
     # HELP remains unsupported here when no dedicated help route won.
     if intent == Intent.HELP:

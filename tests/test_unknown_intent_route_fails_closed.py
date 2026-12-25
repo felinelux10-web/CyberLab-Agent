@@ -54,3 +54,35 @@ def test_unknown_intent_with_explicit_dialogue_continuation_stays_dialogue_owned
     assert decision.route == "L-LIVE"
     assert decision.provider_allowed is True
     assert decision.evidence_scope in {"live_exchanges", "none"}
+
+
+
+def test_unrecognized_nonconversational_input_remains_unclear_and_clarifies():
+    from lab_v4_dev.intent.intent_parser import parse
+
+    parsed = parse("شيء غير مفهوم xyz123")
+
+    assert parsed["intent"] == Intent.UNCLEAR
+    assert parsed["conversation_act"] == "NONE"
+
+    manager = _manager()
+    decision = manager.finalize_route(
+        parsed=parsed,
+        selected_session={"kind": "none"},
+        saved_session_request=False,
+        selected_saved_session_id=None,
+        transition=ContextTransition.NEW_INDEPENDENT,
+    )
+
+    assert decision.route == "CLARIFY"
+    assert decision.provider_allowed is False
+    assert decision.evidence_scope == "none"
+
+
+def test_clear_greeting_is_not_downgraded_to_unclear():
+    from lab_v4_dev.intent.intent_parser import parse
+
+    parsed = parse("مرحبا")
+
+    assert parsed["intent"] == Intent.PERSONAL_CHAT
+    assert parsed["conversation_act"] == "SOCIAL_GREETING"

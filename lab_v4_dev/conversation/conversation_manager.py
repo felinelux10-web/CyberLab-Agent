@@ -212,10 +212,10 @@ class ConversationManager:
         elif act in {"SOCIAL_GREETING", "SOCIAL_CLOSING"}:
             # A greeting addressed to the agent remains a social turn.
             route = "L-SOCIAL"
-        elif intent_value in {"unknown", ""} and act in {"NONE", "UNKNOWN", ""}:
-            # An unresolved semantic label is not authorization to execute.
-            # Contextual/social acts are handled by their explicit branches;
-            # a genuinely unknown turn must ask for clarification.
+        elif intent_value in {"unknown", "unclear", ""} and act in {"NONE", "UNKNOWN", ""}:
+            # An unresolved semantic label is not authorization to execute
+            # or to invoke a provider. Contextual/social acts are handled by
+            # their explicit branches; a genuinely unclear turn must clarify.
             route = "CLARIFY"
         elif response_attributes.get("dialogue_context_reference"):
             # Meta-questions about what the user meant or why the dialogue drifted
