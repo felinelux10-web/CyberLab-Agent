@@ -2726,11 +2726,16 @@ def _is_dialogue_control_text(value: object) -> bool:
                 for candidate in candidates
             )
 
+        exact_session_words = {
+            "جلسة", "الجلسة", "جلسات", "الجلسات", "جلسه", "الجلسه",
+            "حوار", "الحوار", "محادثة", "المحادثة", "محادثه", "المحادثه",
+        }
         session_reference = any(
-            near_token(token, (
-                "الجلسة", "جلسة", "الجلسات", "جلسات",
-                "الحوار", "حوار", "المحادثة", "محادثة",
-            ))
+            token in exact_session_words
+            or (
+                len(token) >= 5
+                and near_token(token, ("الجلسة", "الجلسات", "الحوار", "المحادثة"))
+            )
             for token in tokens
         )
         question_start = near_token(tokens[0], (
