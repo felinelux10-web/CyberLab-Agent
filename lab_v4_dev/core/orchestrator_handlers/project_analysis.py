@@ -177,7 +177,7 @@ def handle_file_impact(orchestrator, intent, *, target=None, raw=None):
             from lab_v4_dev.awareness.dependency_map import save_map
             save_map()
         # استخرج اسم الملف
-        m = re.search(r"[\\w./]+\\.py", raw_text)
+        m = re.search(r"[\w./]+\.py", raw_text)
         q = m.group(0) if m else target or raw_text
         impact = get_impact(q)
         if not isinstance(impact, dict):
