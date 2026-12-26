@@ -903,3 +903,61 @@ def test_saved_dialogue_report_uses_last_substantive_exchange_not_recall_noise()
     assert "ماعي اهم المخغور" not in report
     assert "ملذا ناقشنا" not in report
     assert "هذا رد تقرير قديم" not in report
+
+
+
+def test_saved_scope_retrieval_finds_exchange_outside_live_window(monkeypatch):
+    from lab_v4_dev.memory import session_state
+    from lab_v4_dev.memory.dialogue_knowledge import retrieve_dialogue_evidence
+
+    outer_id = "saved-full-transcript-outer"
+    inner_id = "saved-full-transcript-inner"
+    exchanges = []
+    for index in range(1, 41):
+        exchanges.append({
+            "session_id": inner_id,
+            "exchange_id": f"{inner_id}:{index}",
+            "exchange_index": index,
+            "timestamp": f"2026-12-01T10:{index % 60:02d}:00",
+            "user": (
+                "ما اللون الأزرق الداكن الذي اخترناه للخلفية؟"
+                if index == 1
+                else f"تبادل حواري عادي رقم {index}."
+            ),
+            "assistant": (
+                "وثقنا اختيار الأزرق الداكن للخلفية."
+                if index == 1
+                else f"رد حواري عادي رقم {index}."
+            ),
+            "target": "تصميم المشروع",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+            "intent": "personal_chat",
+        })
+    record = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "last_topic": "تصميم المشروع",
+            "transcript_archive": exchanges,
+            "exchange_archive": exchanges[-32:],
+        },
+    }
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda wanted: record if wanted == outer_id else {},
+    )
+
+    evidence = retrieve_dialogue_evidence(
+        {},
+        "ما اللون الأزرق الداكن الذي اخترناه للخلفية؟",
+        scope="saved",
+        session_id=outer_id,
+        limit=8,
+    )
+
+    assert evidence
+    assert any(item["exchange_id"] == f"{inner_id}:1" for item in evidence)
+    assert all(item["source_session_id"] == outer_id for item in evidence)

@@ -417,6 +417,17 @@ class ConversationManager:
             requested_output = "none"
         elif route == "L-SESSION" and requested_output == "none" and selector_kind not in {"collection", "list"}:
             requested_output = "report"
+        restored_owner = self.dialogue_memory.active_restored_session()
+        restored_checkpoint_id = str(
+            getattr(live_state, "active_restored_checkpoint_id", "") or ""
+        ).strip()
+        active_restored_saved_scope = bool(
+            restored_owner
+            and (
+                restored_checkpoint_id
+                or str(restored_owner.get("session_id") or "").strip()
+            )
+        )
         if route == "L-SESSION" and session_ref is not None:
             evidence_scope = "saved_session"
         elif (
@@ -437,6 +448,8 @@ class ConversationManager:
             evidence_scope = "saved_sessions"
         elif route == "L-LIVE" and response_attributes.get("user_memory_query"):
             evidence_scope = "user_memory"
+        elif active_restored_saved_scope and route in {"L-LIVE", "L-FACT"}:
+            evidence_scope = "saved_session"
         elif route == "L-FACT":
             evidence_scope = "project_state"
         elif route == "L-EXEC":
@@ -6222,15 +6235,28 @@ class ConversationManager:
                 else state
             )
             if archive_session_id:
-                retrieved_evidence = retrieve_dialogue_evidence(
-                    {},
-                    text,
-                    scope="live",
-                    session_id=archive_session_id,
-                    live_state=live_snapshot,
-                    archive=archive,
-                    limit=8,
-                )
+                restored_checkpoint_id = str(
+                    live_snapshot.get("active_restored_checkpoint_id") or ""
+                ).strip()
+                if restored_owner:
+                    retrieved_evidence = retrieve_dialogue_evidence(
+                        {},
+                        text,
+                        scope="saved",
+                        session_id=restored_checkpoint_id or archive_session_id,
+                        archive=archive,
+                        limit=8,
+                    )
+                else:
+                    retrieved_evidence = retrieve_dialogue_evidence(
+                        {},
+                        text,
+                        scope="live",
+                        session_id=archive_session_id,
+                        live_state=live_snapshot,
+                        archive=archive,
+                        limit=8,
+                    )
                 seen_exchange_ids = {
                     str(item.get("exchange_id") or "")
                     for item in exchanges if isinstance(item, dict)
@@ -8135,7 +8161,7 @@ class ConversationManager:
             response_attributes = (parsed or {}).get("response_attributes") or {}
             if (
                 isinstance(route_decision, RouteDecision)
-                and route_decision.evidence_scope == "live_exchanges"
+                and route_decision.evidence_scope in {"live_exchanges", "saved_session"}
                 and (
                     response_attributes.get("dialogue_recall")
                     or response_attributes.get("history_query")
@@ -8148,6 +8174,7 @@ class ConversationManager:
                 )
             ):
                 try:
+                    from lab_v4_dev.memory.dialogue_knowledge import retrieve_dialogue_evidence
                     agent = getattr(self.orchestrator, "agent", None)
                     memory = getattr(agent, "memory", None)
                     archive = getattr(memory, "conversations", None)
@@ -8158,41 +8185,61 @@ class ConversationManager:
                         or getattr(state, "session_id", "")
                         or ""
                     ).strip()
-                    if archive is not None and live_session_id:
-                        hits = archive.search_messages(
-                            text, session_id=live_session_id, limit=8
-                        )
-                        retrieved = {}
-                        for hit in hits:
-                            for message in archive.read_context(
-                                hit["id"], before=2, after=2
-                            ):
-                                retrieved[int(message["id"])] = message
-                        if retrieved:
-                            ordered = sorted(
-                                retrieved.values(),
-                                key=lambda item: (
-                                    int(item.get("exchange_index") or 0),
-                                    0 if item.get("speaker") == "user" else 1,
-                                    int(item.get("id") or 0),
-                                ),
+                    live_snapshot = (
+                        self.dialogue_memory.snapshot()
+                        if callable(getattr(self.dialogue_memory, "snapshot", None))
+                        else {}
+                    )
+                    if live_session_id:
+                        restored_checkpoint_id = str(
+                            live_snapshot.get("active_restored_checkpoint_id") or ""
+                        ).strip()
+                        if (
+                            route_decision.evidence_scope == "saved_session"
+                            and restored_owner
+                        ):
+                            retrieved = retrieve_dialogue_evidence(
+                                {},
+                                text,
+                                scope="saved",
+                                session_id=restored_checkpoint_id or live_session_id,
+                                archive=archive,
+                                limit=8,
                             )
+                        else:
+                            retrieved = retrieve_dialogue_evidence(
+                                {},
+                                text,
+                                scope="live",
+                                session_id=live_session_id,
+                                live_state=live_snapshot,
+                                archive=archive,
+                                limit=8,
+                            )
+                        if retrieved:
                             history = [
                                 {
-                                    "role": item.get("speaker"),
-                                    "content": item.get("content"),
-                                    "source": "sqlite_conversation_archive",
-                                    "session_id": item.get("session_id"),
+                                    "role": role,
+                                    "content": str(item.get(field) or ""),
+                                    "source": (
+                                        "saved_dialogue_archive"
+                                        if route_decision.evidence_scope == "saved_session"
+                                        else "sqlite_conversation_archive"
+                                    ),
+                                    "session_id": str(item.get("session_id") or live_session_id),
+                                    "source_session_id": str(item.get("source_session_id") or ""),
+                                    "exchange_id": str(item.get("exchange_id") or ""),
+                                    "exchange_index": item.get("exchange_index"),
                                 }
-                                for item in ordered
-                                if item.get("speaker") in {"user", "assistant"}
-                                and str(item.get("content") or "").strip()
+                                for item in retrieved
+                                for role, field in (("user", "user"), ("assistant", "assistant"))
+                                if str(item.get(field) or "").strip()
                             ][-32:]
                 except Exception as archive_error:
                     # Retrieval is additive; preserve the existing bounded
                     # dialogue history if the archive is unavailable.
                     from lab_v4_dev.core.logger import log
-                    log.warning(f"Live dialogue archive retrieval skipped: {archive_error}")
+                    log.warning(f"Dialogue evidence retrieval skipped: {archive_error}")
 
             user_memory_evidence = []
             if (
