@@ -139,3 +139,38 @@ def test_dependency_impact_handler_tolerates_missing_map_result(tmp_path, monkey
 
     assert result["status"] == "success"
     assert "لا يوجد ملف يعتمد" in result["text"]
+
+
+
+def test_external_project_scan_failure_restores_previous_project(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from lab_v4_dev.core import project_context
+    from lab_v4_dev.awareness import ts_reader
+    from lab_v4_dev.core.orchestrator_handlers.project_inspection import handle_read_external_project
+
+    calls = []
+    previous = SimpleNamespace(root="/workspace/original-project")
+    monkeypatch.setattr(project_context, "get_active_project", lambda: previous)
+
+    def fake_set_active_project(path):
+        calls.append(path)
+        return {"status": "success"}
+
+    monkeypatch.setattr(project_context, "set_active_project", fake_set_active_project)
+    monkeypatch.setattr(
+        ts_reader,
+        "scan_project",
+        lambda _path: (_ for _ in ()).throw(OSError("scan failed")),
+    )
+
+    result = handle_read_external_project(
+        SimpleNamespace(),
+        Intent.READ_EXTERNAL_PROJECT,
+        target=str(tmp_path),
+        raw=f"اقرأ مشروع {tmp_path}",
+    )
+
+    assert result["status"] == "failed"
+    assert result["failure_reason"] == "external_project_scan_failed"
+    assert result["rollback_status"] == "success"
+    assert calls == [str(tmp_path), previous.root]
