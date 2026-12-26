@@ -114,3 +114,28 @@ def test_read_file_rejects_directory_targets(tmp_path, monkeypatch):
 
     assert result["status"] == "failed"
     assert result["failure_reason"] == "file_not_found"
+
+
+
+def test_dependency_impact_handler_tolerates_missing_map_result(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from lab_v4_dev.awareness import dependency_map
+    from lab_v4_dev.core import project_context
+    from lab_v4_dev.core.orchestrator_handlers.project_analysis import handle_file_impact
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "dependency_map.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(project_context, "get_active_project_root", lambda: str(tmp_path))
+    monkeypatch.setattr(project_context, "project_index_dir", lambda _root: str(index_dir))
+    monkeypatch.setattr(dependency_map, "get_impact", lambda _path: None)
+
+    result = handle_file_impact(
+        SimpleNamespace(),
+        Intent.FILE_IMPACT,
+        target="sample.py",
+        raw="من يعتمد على sample.py",
+    )
+
+    assert result["status"] == "success"
+    assert "لا يوجد ملف يعتمد" in result["text"]
