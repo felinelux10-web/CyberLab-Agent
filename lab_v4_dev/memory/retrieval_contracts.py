@@ -127,7 +127,7 @@ def _adapt_session_candidates(
         )
         metadata = {
             key: value for key, value in candidate.items()
-            if key != "_dialogue_content"
+            if key not in {"_dialogue_content", "_dialogue_session_id"}
         }
         hits.append(RetrievalHit(
             scope=request.scope,

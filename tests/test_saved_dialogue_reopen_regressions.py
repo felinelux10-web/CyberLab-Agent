@@ -713,3 +713,135 @@ def test_restore_filters_control_turns_from_live_history_but_preserves_archive()
     assert snapshot["history"][1]["content"] == substantive["assistant"]
     assert snapshot["first_assistant_response"] == substantive["assistant"]
     assert snapshot["last_assistant_response"] == substantive["assistant"]
+
+
+
+def test_saved_session_search_maps_nested_fts_ids_to_outer_checkpoint(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    outer_id = "fts-outer-checkpoint"
+    inner_id = "fts-inner-dialogue"
+    exchange = {
+        "session_id": inner_id,
+        "exchange_id": "fts-exchange-1",
+        "exchange_index": 1,
+        "user": "ناقشنا طبقة الحماية الشفافة.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "personal_chat",
+    }
+    record = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "transcript_archive": [exchange],
+        },
+    }
+    monkeypatch.setattr(
+        session_state,
+        "get_session_index",
+        lambda: [{"session_id": outer_id, "session_type": "dialogue", "title": record["title"]}],
+    )
+    monkeypatch.setattr(session_state, "_load_session_detail", lambda _sid: record)
+    monkeypatch.setattr(session_state, "_load_sqlite_dialogue_exchanges", lambda _sid: [])
+
+    class Archive:
+        def search_session_matches(self, _query, **_kwargs):
+            return [{
+                "session_id": inner_id,
+                "matched_exchanges": 2,
+                "user_hits": 1,
+                "best_rank": -1.2,
+            }]
+
+    results = session_state.search_sessions(
+        "طبقة الحماية الشفافة",
+        archive=Archive(),
+        session_type="dialogue",
+    )
+
+    assert results
+    assert results[0]["session_id"] == outer_id
+    assert results[0]["_fts_matched_exchanges"] == 2
+
+
+def test_saved_session_search_recovers_fts_candidate_missing_from_index(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    outer_id = "fts-only-outer"
+    inner_id = "fts-only-inner"
+    exchange = {
+        "session_id": inner_id,
+        "exchange_id": "fts-only-exchange",
+        "exchange_index": 1,
+        "user": "ناقشنا طبقة الحماية الشفافة.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "personal_chat",
+    }
+    record = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "transcript_archive": [exchange],
+        },
+    }
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [])
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda wanted: record if wanted == outer_id else {},
+    )
+    monkeypatch.setattr(session_state, "_load_session_detail", lambda _sid: record)
+    monkeypatch.setattr(session_state, "_load_sqlite_dialogue_exchanges", lambda _sid: [])
+
+    class Archive:
+        def search_session_matches(self, _query, **_kwargs):
+            return [{
+                "session_id": inner_id,
+                "checkpoint_session_id": outer_id,
+                "matched_exchanges": 1,
+                "user_hits": 1,
+                "best_rank": -0.8,
+            }]
+
+    results = session_state.search_sessions(
+        "طبقة الحماية الشفافة",
+        archive=Archive(),
+        session_type="dialogue",
+    )
+
+    assert results
+    assert results[0]["session_id"] == outer_id
+
+
+def test_conversation_archive_fts_exposes_outer_checkpoint_identity():
+    import sqlite3
+    from types import SimpleNamespace
+    from lab_v4_dev.memory.conversation_archive import ConversationArchive
+
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    archive = ConversationArchive(SimpleNamespace(conn=connection))
+    archive.append_exchange(
+        session_id="dialogue-inner-fts",
+        user_text="ناقشنا طبقة الحماية الشفافة.",
+        assistant_text="توقفنا عند اختيار الورنيش.",
+        exchange_id="dialogue-inner-fts:1",
+        exchange_index=1,
+        metadata={"checkpoint_session_id": "checkpoint-outer-fts"},
+    )
+
+    matches = archive.search_session_matches("طبقة الحماية الشفافة")
+
+    assert matches
+    assert matches[0]["session_id"] == "dialogue-inner-fts"
+    assert matches[0]["checkpoint_session_id"] == "checkpoint-outer-fts"

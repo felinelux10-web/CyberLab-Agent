@@ -572,7 +572,11 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     result["_transcript_source"] = "legacy+sqlite"
     return result
 
-def _saved_dialogue_search_content(item: dict) -> list[str]:
+def _saved_dialogue_search_content(
+    item: dict,
+    *,
+    include_identity: bool = False,
+) -> list[str] | tuple[list[str], str | None]:
     """Read searchable topic evidence from all exact-session dialogue stores."""
     from lab_v4_dev.memory.dialogue_knowledge import (
         _is_dialogue_scope_exchange,
@@ -581,7 +585,7 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
 
     session_id = str(item.get("session_id") or "").strip()
     if not session_id:
-        return []
+        return ([], None) if include_identity else []
 
     detail = dict(item) if isinstance(item.get("dialogue_state"), dict) else {}
     if str(detail.get("session_id") or "").strip() != session_id:
@@ -692,11 +696,12 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
     # only for legacy sessions that have no exchange archive at all; an archive
     # containing only control/work exchanges must not become a false topic hit.
     parts = dialogue_parts if archives else metadata_parts
-    return [
+    content = [
         part.strip()
         for part in parts
         if str(part or "").strip()
     ]
+    return (content, dialogue_id) if include_identity else content
 
 
 def _fuzzy_dialogue_match_score(query: str, content: list[str]) -> float:
@@ -743,17 +748,17 @@ def search_sessions(query: str = "", *, status: str | None = None,
                     exclude_session_id: str | None = None,
                     session_type: str | None = None,
                     archive=None) -> list:
-    """Search saved sessions, optionally excluding the active dialogue owner.
-
-    Exclusion is identity-based and happens before candidate content is loaded
-    or ranked. It never changes the durable index or the session numbering.
-    """
+    """Search saved sessions using exact transcripts and the derived FTS index."""
     from lab_v4_dev.memory.intelligence import rank_memory_records
+
     needle = str(query or "").strip()
     excluded_id = str(exclude_session_id or "").strip()
     candidates = []
     for item in get_session_index():
-        if excluded_id and str(item.get("session_id") or "").strip() == excluded_id:
+        if not isinstance(item, dict):
+            continue
+        outer_id = str(item.get("session_id") or "").strip()
+        if excluded_id and outer_id == excluded_id:
             continue
         if (
             session_type
@@ -767,47 +772,100 @@ def search_sessions(query: str = "", *, status: str | None = None,
             continue
         candidate = dict(item)
         if str(item.get("session_type") or "").casefold() == "dialogue":
-            candidate["_dialogue_content"] = _saved_dialogue_search_content(item)
+            content, nested_id = _saved_dialogue_search_content(
+                item, include_identity=True,
+            )
+            candidate["_dialogue_content"] = content
+            candidate["_dialogue_session_id"] = nested_id or outer_id
         candidates.append(candidate)
+
     if not needle:
         return sorted(candidates, key=_session_updated_key, reverse=True)[:max(1, int(limit))]
-    search_fields = (
-        ("_dialogue_content",)
-        if str(session_type or "").strip().casefold() == "dialogue"
-        else (
-            "title", "project", "topic", "active_goal", "summary",
-            "current_state", "next_step", "confirmed_achievements",
-            "completed_work", "decisions", "open_questions",
-            "_dialogue_content",
-        )
-    )
-    ranked = rank_memory_records(
-        needle, candidates,
-        fields=search_fields,
-        minimum_score=0,
-    )
-    fts_by_session = {}
-    search_session_matches = getattr(archive, "search_session_matches", None)
-    if callable(search_session_matches):
-        try:
-            for match in search_session_matches(
-                needle, limit=100, exclude_session_id=excluded_id or None,
-            ):
-                if not isinstance(match, dict):
-                    continue
-                matched_id = str(match.get("session_id") or "").strip()
-                if matched_id:
-                    fts_by_session[matched_id] = match
-        except Exception:
-            # FTS is an optional derived index; the exact-session transcript
-            # matcher below remains the fallback source of retrieval evidence.
-            fts_by_session = {}
+
     by_id = {
         str(candidate.get("session_id") or "").strip(): candidate
         for candidate in candidates
     }
+    nested_owner = {}
+    for outer_id, candidate in by_id.items():
+        nested_id = str(candidate.get("_dialogue_session_id") or "").strip()
+        if nested_id:
+            nested_owner.setdefault(nested_id, outer_id)
+
+    fts_by_session = {}
+    search_session_matches = getattr(archive, "search_session_matches", None)
+    if callable(search_session_matches):
+        try:
+            matches = search_session_matches(
+                needle, limit=100, exclude_session_id=excluded_id or None,
+            )
+            for match in matches:
+                if not isinstance(match, dict):
+                    continue
+                matched_id = str(match.get("session_id") or "").strip()
+                if not matched_id or (excluded_id and matched_id == excluded_id):
+                    continue
+                checkpoint_id = str(match.get("checkpoint_session_id") or "").strip()
+                outer_id = checkpoint_id or nested_owner.get(matched_id) or matched_id
+                if excluded_id and outer_id == excluded_id:
+                    continue
+
+                candidate = by_id.get(outer_id)
+                if candidate is None:
+                    detail = get_session_by_id(outer_id)
+                    if (
+                        not isinstance(detail, dict)
+                        or str(detail.get("session_id") or "").strip() != outer_id
+                        or str(detail.get("session_type") or "").casefold()
+                        not in {"", "dialogue"}
+                        or detail.get("context_state")
+                        or not isinstance(detail.get("dialogue_state"), dict)
+                    ):
+                        continue
+                    if status and str(detail.get("status", "")).casefold() != str(status).casefold():
+                        continue
+                    if project and str(project).casefold() not in _session_text(detail).casefold():
+                        continue
+                    content, nested_id = _saved_dialogue_search_content(
+                        detail, include_identity=True,
+                    )
+                    candidate = dict(detail)
+                    candidate["_dialogue_content"] = content
+                    candidate["_dialogue_session_id"] = nested_id or outer_id
+                    candidates.append(candidate)
+                    by_id[outer_id] = candidate
+                    if nested_id:
+                        nested_owner.setdefault(nested_id, outer_id)
+
+                candidate_nested_id = str(
+                    candidate.get("_dialogue_session_id") or outer_id
+                ).strip()
+                if matched_id not in {outer_id, candidate_nested_id}:
+                    continue
+                fts_by_session[outer_id] = match
+        except Exception:
+            # FTS is derived; exact JSON/SQLite transcript matching remains authoritative.
+            fts_by_session = {}
+
+    ranked = rank_memory_records(
+        needle,
+        candidates,
+        fields=(
+            ("_dialogue_content",)
+            if str(session_type or "").strip().casefold() == "dialogue"
+            else (
+                "title", "project", "topic", "active_goal", "summary",
+                "current_state", "next_step", "confirmed_achievements",
+                "completed_work", "decisions", "open_questions",
+                "_dialogue_content",
+            )
+        ),
+        minimum_score=0,
+    )
+
     for item in ranked:
-        candidate = by_id.get(str(item.get("session_id") or "").strip(), {})
+        outer_id = str(item.get("session_id") or "").strip()
+        candidate = by_id.get(outer_id, {})
         if str(candidate.get("session_type") or "").casefold() == "dialogue":
             base_score = float(item.get("match_score") or 0.0)
             fuzzy_score = _fuzzy_dialogue_match_score(
@@ -815,21 +873,21 @@ def search_sessions(query: str = "", *, status: str | None = None,
             )
             if fuzzy_score > base_score:
                 item["match_score"] = fuzzy_score
-        fts_match = fts_by_session.get(
-            str(item.get("session_id") or "").strip()
-        )
-        if (
-            fts_match
-            and str(candidate.get("session_type") or "").casefold() == "dialogue"
-        ):
+
+        fts_match = fts_by_session.get(outer_id)
+        if fts_match:
             try:
+                matched_exchanges = int(fts_match.get("matched_exchanges") or 0)
                 item["_fts_best_rank"] = float(fts_match.get("best_rank") or 0.0)
-                item["_fts_matched_exchanges"] = int(
-                    fts_match.get("matched_exchanges") or 0
-                )
+                item["_fts_matched_exchanges"] = matched_exchanges
                 item["_fts_user_hits"] = int(fts_match.get("user_hits") or 0)
-            except (TypeError, ValueError):
+                if matched_exchanges:
+                    item["match_score"] = max(
+                        float(item.get("match_score") or 0.0), 0.12,
+                    )
+            except (TypeError, ValueError, OverflowError):
                 pass
+
     ranked = [
         item for item in ranked
         if not isinstance(item.get("match_score"), (int, float))
@@ -844,7 +902,6 @@ def search_sessions(query: str = "", *, status: str | None = None,
         _safe_session_count(item.get("access_count", item.get("hits", 0))),
     ), reverse=True)
     return ranked[:max(1, int(limit))]
-
 
 def get_session_by_id(session_id: str) -> dict:
     """Resolve one saved session by exact identity; reject mismatched detail payloads."""

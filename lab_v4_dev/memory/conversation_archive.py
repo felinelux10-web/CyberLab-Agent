@@ -1439,6 +1439,7 @@ class ConversationArchive:
                          m.exchange_id,
                          m.id AS message_id,
                          m.speaker,
+                         m.metadata_json,
                          bm25({table}) AS fts_rank
                       FROM {table} f
                       JOIN conversation_messages m ON m.id=f.rowid
@@ -1466,9 +1467,28 @@ class ConversationArchive:
                     "user_hits": 0,
                     "best_rank": None,
                     "latest_message_id": 0,
+                    "checkpoint_session_id": None,
+                    "checkpoint_identity_conflict": False,
                     "_exchange_ids": set(),
                 })
                 item["matched_messages"] += 1
+                try:
+                    message_metadata = json.loads(row.get("metadata_json") or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    message_metadata = {}
+                if isinstance(message_metadata, dict):
+                    checkpoint_id = str(
+                        message_metadata.get("checkpoint_session_id") or ""
+                    ).strip()
+                    if checkpoint_id:
+                        existing_checkpoint_id = str(
+                            item.get("checkpoint_session_id") or ""
+                        ).strip()
+                        if existing_checkpoint_id and existing_checkpoint_id != checkpoint_id:
+                            item["checkpoint_identity_conflict"] = True
+                            item["checkpoint_session_id"] = None
+                        elif not item.get("checkpoint_identity_conflict"):
+                            item["checkpoint_session_id"] = checkpoint_id
                 exchange_id = str(
                     row.get("exchange_id")
                     or f"legacy:{row.get('message_id')}"
@@ -1523,20 +1543,64 @@ class ConversationArchive:
             where_sql += " AND session_id<>?"
             params.append(excluded_id)
         sql = (
-            "SELECT session_id, COUNT(*) AS matched_messages, "
-            "COUNT(DISTINCT COALESCE(exchange_id, 'legacy:' || id)) "
-            "AS matched_exchanges, "
-            "SUM(CASE WHEN speaker='user' THEN 1 ELSE 0 END) AS user_hits, "
-            "0.0 AS best_rank, MAX(id) AS latest_message_id "
-            "FROM conversation_messages WHERE " + where_sql + " "
-            "GROUP BY session_id "
-            "ORDER BY user_hits DESC, matched_exchanges DESC, "
-            "matched_messages DESC, latest_message_id DESC LIMIT ?"
+            "SELECT session_id, exchange_id, id AS message_id, speaker, "
+            "metadata_json, 0.0 AS fts_rank FROM conversation_messages "
+            "WHERE " + where_sql + " ORDER BY id DESC LIMIT ?"
         )
-        params.append(cap)
-        return [
+        params.append(min(10000, max(1000, cap * 50)))
+        rows = [
             dict(row) for row in self.conn.execute(sql, params).fetchall()
         ]
+        grouped = {}
+        for row in rows:
+            session_id = str(row.get("session_id") or "").strip()
+            if not session_id:
+                continue
+            item = grouped.setdefault(session_id, {
+                "session_id": session_id,
+                "matched_messages": 0,
+                "matched_exchanges": 0,
+                "user_hits": 0,
+                "best_rank": 0.0,
+                "latest_message_id": 0,
+                "checkpoint_session_id": None,
+                "checkpoint_identity_conflict": False,
+                "_exchange_ids": set(),
+            })
+            item["matched_messages"] += 1
+            exchange_id = str(row.get("exchange_id") or f"legacy:{row.get('message_id')}")
+            item["_exchange_ids"].add(exchange_id)
+            if str(row.get("speaker") or "").casefold() == "user":
+                item["user_hits"] += 1
+            item["latest_message_id"] = max(
+                item["latest_message_id"], int(row.get("message_id") or 0),
+            )
+            try:
+                message_metadata = json.loads(row.get("metadata_json") or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                message_metadata = {}
+            checkpoint_id = (
+                str(message_metadata.get("checkpoint_session_id") or "").strip()
+                if isinstance(message_metadata, dict) else ""
+            )
+            if checkpoint_id:
+                existing_checkpoint_id = str(item.get("checkpoint_session_id") or "").strip()
+                if existing_checkpoint_id and existing_checkpoint_id != checkpoint_id:
+                    item["checkpoint_identity_conflict"] = True
+                    item["checkpoint_session_id"] = None
+                elif not item.get("checkpoint_identity_conflict"):
+                    item["checkpoint_session_id"] = checkpoint_id
+        matches = []
+        for item in grouped.values():
+            item["matched_exchanges"] = len(item.pop("_exchange_ids"))
+            matches.append(item)
+        matches.sort(key=lambda item: (
+            -int(item.get("user_hits") or 0),
+            -int(item.get("matched_exchanges") or 0),
+            -int(item.get("matched_messages") or 0),
+            -int(item.get("latest_message_id") or 0),
+        ))
+        return matches[:cap]
 
     def read_context(self, message_id: int, *, before: int = 2,
                      after: int = 2) -> list[dict]:

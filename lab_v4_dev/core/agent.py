@@ -503,6 +503,9 @@ class Agent:
                     "executed": bool(result_data.get("executed")),
                     "execution_status": result_data.get("status"),
                     "test_status": result_data.get("test_status"),
+                    "checkpoint_session_id": str(
+                        snapshot.get("active_restored_checkpoint_id") or ""
+                    ).strip() or None,
                 }
                 exchange_metadata = {
                     key: value for key, value in exchange_metadata.items()
