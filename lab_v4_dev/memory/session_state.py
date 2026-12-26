@@ -2030,7 +2030,6 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
     merged = old_items
     by_id = {}
     by_sequence = {}
-    legacy_positions = []
 
     def normalized(value):
         return " ".join(str(value or "").split()).casefold()
@@ -2075,7 +2074,7 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
         if exchange_index > 0:
             by_sequence.setdefault((session_id, exchange_index), position)
         else:
-            legacy_positions.append(position)
+            return
 
     for position, item in enumerate(merged):
         register(position, item)
@@ -2092,17 +2091,15 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
         if duplicate is None and exchange_id:
             duplicate = by_id.get((session_id, exchange_id))
 
-        # A legacy JSON row may have neither a stable ID nor an exchange index.
-        # Reconcile it only when both message bodies and timestamps identify
-        # the same occurrence; identical wording at a different time remains distinct.
-        if duplicate is None and exchange_index > 0:
+        # JSON and SQLite writers may assign different IDs to the same
+        # occurrence. When either side lacks a sequence, reconcile only if
+        # both message bodies and timestamps identify the same nearby event.
+        # If both sequences exist and differ, compatible() rejects the pair.
+        if duplicate is None:
             current_time = timestamp(item)
             current_user = normalized(item.get("user"))
             current_assistant = normalized(item.get("assistant"))
-            for position in legacy_positions:
-                candidate = merged[position]
-                if sequence(candidate) > 0:
-                    continue
+            for position, candidate in enumerate(merged):
                 if str(candidate.get("session_id") or "").strip() != session_id:
                     continue
                 if not compatible(candidate, item):
