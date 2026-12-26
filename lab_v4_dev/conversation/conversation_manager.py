@@ -1525,11 +1525,15 @@ class ConversationManager:
         if (
             not isinstance(saved, dict)
             or str(saved.get("session_id") or "").strip() != wanted_id
-            or str(saved.get("session_type") or "").casefold() != "dialogue"
+            or str(saved.get("session_type") or "").casefold() not in {"", "dialogue"}
+            or saved.get("context_state")
         ):
             return None
         dialogue = saved.get("dialogue_state")
         if not isinstance(dialogue, dict):
+            return None
+        dialogue_session_id = str(dialogue.get("session_id") or "").strip()
+        if not dialogue_session_id:
             return None
 
         exchanges = _dialogue_exchanges(saved)
@@ -1606,7 +1610,7 @@ class ConversationManager:
         ):
             return None
         restored_state = getattr(dialogue_memory, "state", None)
-        if str(getattr(restored_state, "session_id", "") or "").strip() != wanted_id:
+        if str(getattr(restored_state, "session_id", "") or "").strip() != dialogue_session_id:
             return None
 
         result = dict(result)
@@ -1616,7 +1620,8 @@ class ConversationManager:
             "intent": Intent.PERSONAL_CHAT,
             "target": topic,
             "semantic_request": semantic,
-            "session_id": wanted_id,
+            "session_id": dialogue_session_id,
+            "saved_session_id": wanted_id,
             "output_kind": "continue_topic",
             "evidence_scope": "saved_session",
             "context_action": "reopen_and_continue",

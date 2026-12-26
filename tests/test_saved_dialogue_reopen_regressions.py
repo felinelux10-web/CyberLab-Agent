@@ -27,6 +27,10 @@ def test_session_route_contract_distinguishes_reopen_view_and_topic_search():
     capability = session_route_contract("هل تستطيع استرجاع الجلسة رقم 70؟")
     assert capability.get("operation") != "reopen"
 
+    mobile_typo = session_route_contract("غصترجع الجلسة المحفوضة رقم 70")
+    assert mobile_typo["kind"] == "number"
+    assert mobile_typo["operation"] == "reopen"
+
 
 def test_explicit_reopen_loads_the_selected_dialogue_snapshot(monkeypatch):
     from lab_v4_dev.memory import session_state

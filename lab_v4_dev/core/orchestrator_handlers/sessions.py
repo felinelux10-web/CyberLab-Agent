@@ -921,16 +921,13 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
         "ما الموضوع الذي", "الموضوع الذي ناقشناه",
         "اعرض نص الحوار", "اعرض الرسائل الاصليه",
     ))
-    explicit_context_restore = (
-        str(selector.get("operation") or "").casefold() == "reopen"
-        or any(marker in normalized_request for marker in (
-            "استرجع السياق", "استعد السياق", "استعادة السياق", "تحميل السياق",
-            "استكمل العمل", "استئناف العمل", "resume work", "restore context",
-            "استرجع الجلسة رقم", "استعد الجلسة رقم", "استكمل الجلسة رقم",
-            "استرجع الجلسة المحفوظة رقم", "استعد الجلسة المحفوظة رقم",
-            "استكمل الجلسة المحفوظة رقم",
-        ))
-    )
+    explicit_context_restore = any(marker in normalized_request for marker in (
+        "استرجع السياق", "استعد السياق", "استعادة السياق", "تحميل السياق",
+        "استكمل العمل", "استئناف العمل", "resume work", "restore context",
+        "استرجع الجلسة رقم", "استعد الجلسة رقم", "استكمل الجلسة رقم",
+        "استرجع الجلسة المحفوظة رقم", "استعد الجلسة المحفوظة رقم",
+        "استكمل الجلسة المحفوظة رقم",
+    ))
     read_only_report = (
         not explicit_context_restore
         and (
