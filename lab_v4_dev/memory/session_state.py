@@ -2040,6 +2040,10 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
         return " ".join(str(value or "").split()).casefold()
 
     def compatible(left, right):
+        left_sequence = sequence(left)
+        right_sequence = sequence(right)
+        if left_sequence > 0 and right_sequence > 0 and left_sequence != right_sequence:
+            return False
         for field in ("user", "assistant", "target"):
             a, b = normalized(left.get(field)), normalized(right.get(field))
             if a and b and a != b:
@@ -2101,6 +2105,8 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
             current_assistant = normalized(item.get("assistant"))
             for position in legacy_positions:
                 candidate = merged[position]
+                if sequence(candidate) > 0:
+                    continue
                 if str(candidate.get("session_id") or "").strip() != session_id:
                     continue
                 if not compatible(candidate, item):
@@ -2305,7 +2311,8 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
         if (
             not isinstance(data, dict)
             or str(data.get("session_id") or "").strip() != checkpoint_session_id
-            or str(data.get("session_type") or "").casefold() != "dialogue"
+            or str(data.get("session_type") or "").casefold() not in {"", "dialogue"}
+            or data.get("context_state")
             or not isinstance(data.get("dialogue_state"), dict)
             or str(data["dialogue_state"].get("session_id") or "").strip() != session_id
         ):

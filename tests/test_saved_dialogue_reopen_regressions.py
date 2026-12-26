@@ -372,7 +372,7 @@ def test_append_only_merge_keeps_repeated_identical_turns_at_different_times():
             "session_id": session_id,
             "exchange_id": f"canonical-{index}",
             "exchange_index": index,
-            "timestamp": f"2026-12-03T10:0{index * 5}:00",
+            "timestamp": f"2026-12-03T10:{(index - 1) * 5:02d}:00",
             "user": "نعم، أكمل.",
             "assistant": "حسنًا.",
         }
@@ -457,3 +457,38 @@ def test_dialogue_checkpoint_save_preserves_outer_and_nested_identity(monkeypatc
     assert result["dialogue_state"]["session_id"] == inner_id
     assert len(result["dialogue_state"]["transcript_archive"]) == 2
     assert result["dialogue_state"]["transcript_archive"][-1]["exchange_id"] == "inner-save-2"
+
+
+
+def test_agent_restore_tracks_outer_checkpoint_identity():
+    from lab_v4_dev.core.agent import Agent
+
+    outer_id = "outer-checkpoint-agent"
+    inner_id = "inner-dialogue-agent"
+    memory = DialogueMemory(ContextStore())
+    agent = Agent.__new__(Agent)
+    agent.dialogue_memory = memory
+    agent.context = None
+    agent._pending_session = None
+    saved = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": [{
+                "session_id": inner_id,
+                "exchange_index": 1,
+                "user": "ناقشنا النحت البارز.",
+                "assistant": "توقفنا عند طبقة الحماية.",
+                "context_kind": "dialogue",
+                "conversation_domain": "general",
+            }],
+        },
+    }
+
+    assert agent.restore_session_snapshot(saved) is True
+    snapshot = memory.snapshot()
+    assert snapshot["session_id"] == inner_id
+    assert snapshot["active_restored_session_id"] == inner_id
+    assert snapshot["active_restored_checkpoint_id"] == outer_id
