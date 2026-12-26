@@ -166,7 +166,8 @@ def handle_impact_analysis(orchestrator, intent, *, target=None, raw=None):
 
 
 def handle_file_impact(orchestrator, intent, *, target=None, raw=None):
-    if any(w in (raw or "") for w in ["تعتمد على", "يعتمد على", "تستخدم", "يستخدم", "من يستورد", "تستورد"]):
+    raw_text = str(raw or "")
+    if any(w in raw_text for w in ["تعتمد على", "يعتمد على", "تستخدم", "يستخدم", "من يستورد", "تستورد"]):
         from lab_v4_dev.awareness.dependency_map import get_impact
         import re
         from lab_v4_dev.core.project_context import get_active_project_root, project_index_dir
@@ -192,8 +193,8 @@ def handle_file_impact(orchestrator, intent, *, target=None, raw=None):
     else:
         import re as _re2
         stop = ["ما","تاثير","تعديل","ماذا","يحدث","لو","عدلت","على","في"]
-        words = [w for w in raw.split() if w not in stop and len(w) > 2]
-        q = words[-1] if words else target or raw
+        words = [w for w in raw_text.split() if w not in stop and len(w) > 2]
+        q = words[-1] if words else target or raw_text
         from lab_v4_dev.core.project_context import (
             get_active_project,
             project_index_dir,
@@ -228,9 +229,10 @@ def handle_file_impact(orchestrator, intent, *, target=None, raw=None):
                 from lab_v4_dev.awareness.dependency_map import save_map
                 save_map()
             impact = get_impact(q)
-        risk_icon = "🔴" if impact["risk"]=="high" else "🟡" if impact["risk"]=="medium" else "🟢"
         if not isinstance(impact, dict):
             impact = {}
+        risk = impact.get("risk", "unknown")
+        risk_icon = "🔴" if risk == "high" else "🟡" if risk == "medium" else "🟢"
         imports     = impact.get("imports", [])
         imported_by = impact.get("imported_by", [])
         lines = [
