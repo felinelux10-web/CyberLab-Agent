@@ -1487,7 +1487,11 @@ def retrieve_dialogue_evidence(
         session_id=session_id,
         live_state=live_state,
         archive=archive,
-        record=data if scope == "saved" else None,
+        record=(
+            data
+            if scope == "saved" and isinstance(data, dict) and data
+            else None
+        ),
         limit=limit,
         exclude_session_id=exclude_session_id,
     )

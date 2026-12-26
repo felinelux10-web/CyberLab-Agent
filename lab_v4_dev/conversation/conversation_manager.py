@@ -427,17 +427,6 @@ class ConversationManager:
             requested_output = "none"
         elif route == "L-SESSION" and requested_output == "none" and selector_kind not in {"collection", "list"}:
             requested_output = "report"
-        restored_owner = self._active_restored_session()
-        restored_checkpoint_id = str(
-            getattr(live_state, "active_restored_checkpoint_id", "") or ""
-        ).strip()
-        active_restored_saved_scope = bool(
-            restored_owner
-            and (
-                restored_checkpoint_id
-                or str(restored_owner.get("session_id") or "").strip()
-            )
-        )
         if route == "L-SESSION" and session_ref is not None:
             evidence_scope = "saved_session"
         elif (
@@ -458,8 +447,6 @@ class ConversationManager:
             evidence_scope = "saved_sessions"
         elif route == "L-LIVE" and response_attributes.get("user_memory_query"):
             evidence_scope = "user_memory"
-        elif active_restored_saved_scope and route in {"L-LIVE", "L-FACT"}:
-            evidence_scope = "saved_session"
         elif route == "L-FACT":
             evidence_scope = "project_state"
         elif route == "L-EXEC":
@@ -8232,7 +8219,7 @@ class ConversationManager:
                                     "content": str(item.get(field) or ""),
                                     "source": (
                                         "saved_dialogue_archive"
-                                        if route_decision.evidence_scope == "saved_session"
+                                        if restored_owner
                                         else "sqlite_conversation_archive"
                                     ),
                                     "session_id": str(item.get("session_id") or live_session_id),
