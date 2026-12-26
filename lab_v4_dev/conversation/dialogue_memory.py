@@ -90,6 +90,7 @@ class DialogueMemory:
         """Close the explicit saved-dialogue reference without deleting live state."""
         self.state.active_restored_session_id = None
         self.state.active_restored_topic = None
+        self.state.active_restored_checkpoint_id = None
 
     def active_restored_session(self) -> dict | None:
         """Return the saved-session reference currently owning follow-ups."""
@@ -106,6 +107,7 @@ class DialogueMemory:
         snapshot: dict | None,
         *,
         explicit_saved_session: bool = True,
+        checkpoint_session_id: str | None = None,
     ) -> bool:
         """Restore dialogue state without claiming saved-session ownership unless explicit."""
         if not isinstance(snapshot, dict):
@@ -232,6 +234,11 @@ class DialogueMemory:
             )
         if explicit_saved_session:
             restored.active_restored_session_id = snapshot_session_id
+            restored.active_restored_checkpoint_id = str(
+                checkpoint_session_id
+                or snapshot.get("active_restored_checkpoint_id")
+                or snapshot_session_id
+            ).strip() or snapshot_session_id
             restored.active_restored_topic = (
                 str(restored.last_topic or "").strip()
                 or next(
@@ -246,6 +253,7 @@ class DialogueMemory:
         else:
             restored.active_restored_session_id = None
             restored.active_restored_topic = None
+            restored.active_restored_checkpoint_id = None
         self.state = restored
         return True
 

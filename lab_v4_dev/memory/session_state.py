@@ -602,6 +602,7 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
             dialogue_id = ""
     if not dialogue_id:
         dialogue_id = session_id
+    session_id = dialogue_id
 
     metadata_parts = [
         str(dialogue.get("last_topic") or ""),
@@ -2022,7 +2023,7 @@ def _dialogue_archive_signature(item: dict) -> tuple:
 
 
 def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
-    """Merge a bounded live window into the full persisted transcript without duplicating overlap."""
+    """Append current exchanges while reconciling legacy rows with regenerated IDs."""
     old_items = [dict(item) for item in (existing or []) if isinstance(item, dict)]
     new_items = [dict(item) for item in (current or []) if isinstance(item, dict)]
     if not old_items:
@@ -2030,27 +2031,138 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
     if not new_items:
         return old_items
 
-    old_signatures = [_dialogue_archive_signature(item) for item in old_items]
-    new_signatures = [_dialogue_archive_signature(item) for item in new_items]
-    overlap = 0
-    for size in range(min(len(old_signatures), len(new_signatures)), 0, -1):
-        if old_signatures[-size:] == new_signatures[:size]:
-            overlap = size
-            break
-    if overlap:
-        return old_items + new_items[overlap:]
+    merged = old_items
+    by_id = {}
+    by_sequence = {}
+    legacy_positions = []
 
-    # If the bounded window no longer overlaps because several checkpoints
-    # were skipped, append only records whose immutable raw signature is new.
-    seen = set(old_signatures)
-    additions = []
-    for item, signature in zip(new_items, new_signatures):
-        if signature in seen:
+    def normalized(value):
+        return " ".join(str(value or "").split()).casefold()
+
+    def compatible(left, right):
+        for field in ("user", "assistant", "target"):
+            a, b = normalized(left.get(field)), normalized(right.get(field))
+            if a and b and a != b:
+                return False
+        return True
+
+    def timestamp(value):
+        from datetime import timezone
+        try:
+            parsed = datetime.fromisoformat(
+                str(value.get("timestamp") or value.get("created_at") or "")
+            )
+            return (
+                parsed.replace(tzinfo=timezone.utc)
+                if parsed.tzinfo is None
+                else parsed.astimezone(timezone.utc)
+            )
+        except (TypeError, ValueError):
+            return None
+
+    def sequence(value):
+        try:
+            return int(value.get("exchange_index") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    def register(position, item):
+        session_id = str(item.get("session_id") or "").strip()
+        exchange_id = str(item.get("exchange_id") or "").strip()
+        exchange_index = sequence(item)
+        if exchange_id:
+            by_id.setdefault((session_id, exchange_id), position)
+        if exchange_index > 0:
+            by_sequence.setdefault((session_id, exchange_index), position)
+        else:
+            legacy_positions.append(position)
+
+    for position, item in enumerate(merged):
+        register(position, item)
+
+    for current_item in new_items:
+        item = dict(current_item)
+        session_id = str(item.get("session_id") or "").strip()
+        exchange_id = str(item.get("exchange_id") or "").strip()
+        exchange_index = sequence(item)
+        duplicate = None
+
+        if exchange_index > 0:
+            duplicate = by_sequence.get((session_id, exchange_index))
+        if duplicate is None and exchange_id:
+            duplicate = by_id.get((session_id, exchange_id))
+
+        # A legacy JSON row may have neither a stable ID nor an exchange index.
+        # Reconcile it only when both message bodies and timestamps identify
+        # the same occurrence; identical wording at a different time remains distinct.
+        if duplicate is None and exchange_index > 0:
+            current_time = timestamp(item)
+            current_user = normalized(item.get("user"))
+            current_assistant = normalized(item.get("assistant"))
+            for position in legacy_positions:
+                candidate = merged[position]
+                if str(candidate.get("session_id") or "").strip() != session_id:
+                    continue
+                if not compatible(candidate, item):
+                    continue
+                candidate_user = normalized(candidate.get("user"))
+                candidate_assistant = normalized(candidate.get("assistant"))
+                if not (
+                    current_user and candidate_user == current_user
+                    and current_assistant and candidate_assistant == current_assistant
+                ):
+                    continue
+                candidate_time = timestamp(candidate)
+                if current_time is None or candidate_time is None:
+                    continue
+                try:
+                    if abs((current_time - candidate_time).total_seconds()) <= 5:
+                        duplicate = position
+                        break
+                except TypeError:
+                    continue
+
+        if duplicate is None:
+            position = len(merged)
+            merged.append(item)
+            register(position, item)
             continue
-        additions.append(item)
-        seen.add(signature)
-    return old_items + additions
 
+        prior = merged[duplicate]
+        if not compatible(prior, item):
+            prior["identity_conflict"] = True
+            item["identity_conflict"] = True
+            position = len(merged)
+            merged.append(item)
+            register(position, item)
+            continue
+
+        prior_id = str(prior.get("exchange_id") or "").strip()
+        if exchange_id and not prior_id:
+            prior["exchange_id"] = exchange_id
+        if exchange_index > 0 and sequence(prior) <= 0:
+            prior["exchange_index"] = exchange_index
+        aliases = list(prior.get("merged_exchange_ids") or [])
+        for alias in (exchange_id, *list(item.get("merged_exchange_ids") or [])):
+            if alias and alias != str(prior.get("exchange_id") or "") and alias not in aliases:
+                aliases.append(alias)
+        for key, value in item.items():
+            if key not in prior or prior.get(key) in (None, "", [], {}):
+                prior[key] = value
+        if aliases:
+            prior["merged_exchange_ids"] = aliases
+        register(duplicate, prior)
+
+    if merged and all(sequence(item) > 0 for item in merged):
+        merged.sort(key=sequence)
+    elif merged and all(
+        str(item.get("timestamp") or item.get("created_at") or "").strip()
+        for item in merged
+    ):
+        merged.sort(
+            key=lambda item: str(item.get("timestamp") or item.get("created_at") or "")
+        )
+    return merged
 
 def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
                              project_root: str = None) -> dict:
@@ -2064,6 +2176,10 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
     session_id = str(state.get("session_id") or "").strip()
     if not session_id:
         return {}
+    checkpoint_session_id = str(
+        state.get("active_restored_checkpoint_id") or ""
+    ).strip()
+    record_id = checkpoint_session_id or session_id
 
     # Keep records from this exact dialogue session and exclude work/system
     # state even when legacy callers shared one DialogueMemory instance.
@@ -2114,7 +2230,7 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
         and str(current.get("session_type") or "work").casefold() != "dialogue"
     )
     work_identity_collision = bool(
-        same_as_work and session_id == str(previous_id or "").strip()
+        same_as_work and record_id == str(previous_id or "").strip()
     )
     legacy_dialogue_state = {}
     if work_identity_collision:
@@ -2152,6 +2268,9 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
         state["failed_exchange_archive"] = failed_exchanges[-32:]
         state["active_restored_session_id"] = None
         state["active_restored_topic"] = None
+        state["active_restored_checkpoint_id"] = None
+        checkpoint_session_id = ""
+        record_id = session_id
 
         if legacy_dialogue_state:
             legacy_dialogue_state["session_id"] = session_id
@@ -2171,6 +2290,7 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
         and not exchanges
         and not failed_exchanges
         and not (state.get("context_history") or [])
+        and not checkpoint_session_id
     )
     # A checkpoint belongs to the dialogue session that produced it.
     # Reusing the latest dialogue record for a different in-memory session
@@ -2179,8 +2299,19 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
     data = (
         {}
         if empty_dialogue_reset or work_identity_collision
-        else get_session_by_id(session_id)
+        else get_session_by_id(record_id)
     )
+    if checkpoint_session_id:
+        if (
+            not isinstance(data, dict)
+            or str(data.get("session_id") or "").strip() != checkpoint_session_id
+            or str(data.get("session_type") or "").casefold() != "dialogue"
+            or not isinstance(data.get("dialogue_state"), dict)
+            or str(data["dialogue_state"].get("session_id") or "").strip() != session_id
+        ):
+            # A selected checkpoint that disappeared or changed identity must
+            # not silently become a new record under a different outer ID.
+            return {}
     if isinstance(data, dict):
         # Retrieval provenance is transient control metadata. Never write an
         # index-only fallback marker into a newly materialized detail record.
@@ -2220,7 +2351,7 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
     if not isinstance(data, dict) or not data:
         data = {
             "schema_version": SESSION_SCHEMA_VERSION,
-            "session_id": f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{uuid.uuid4().hex[:8]}",
+            "session_id": record_id,
             "created_at": now,
         }
     # The latest substantive exchange is a stronger title source than
@@ -2261,7 +2392,7 @@ def save_dialogue_checkpoint(*, dialogue_state: dict, version: str = "unknown",
         state["last_topic"] = topic
     data.update({
         "schema_version": data.get("schema_version", SESSION_SCHEMA_VERSION),
-        "session_id": session_id,
+        "session_id": record_id,
         "updated_at": now,
         "timestamp": now,
         "version": version or data.get("version", "unknown"),

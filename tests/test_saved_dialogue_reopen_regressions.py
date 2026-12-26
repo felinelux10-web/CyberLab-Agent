@@ -317,3 +317,143 @@ def test_saved_dialogue_search_uses_proven_nested_dialogue_identity(monkeypatch)
 
     assert loaded_ids == ["dialogue-inner"]
     assert any("تفصيل آخر من الأرشيف الداخلي" in item for item in content)
+
+
+
+def test_append_only_merge_reconciles_legacy_rows_when_sequence_is_added():
+    from lab_v4_dev.memory.session_state import _merge_append_only_dialogue_archive
+
+    session_id = "legacy-append-only"
+    timestamp = "2026-12-03T10:00:00"
+    legacy = [{
+        "session_id": session_id,
+        "timestamp": timestamp,
+        "user": "ناقشنا طبقة الحماية.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "النحت البارز",
+    }]
+    current = [{
+        "session_id": session_id,
+        "exchange_id": "canonical-exchange-1",
+        "exchange_index": 1,
+        "timestamp": timestamp,
+        "user": "ناقشنا طبقة الحماية.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "النحت البارز",
+    }]
+
+    merged = _merge_append_only_dialogue_archive(legacy, current)
+
+    assert len(merged) == 1
+    assert merged[0]["exchange_id"] == "canonical-exchange-1"
+    assert merged[0]["exchange_index"] == 1
+
+
+def test_append_only_merge_keeps_repeated_identical_turns_at_different_times():
+    from lab_v4_dev.memory.session_state import _merge_append_only_dialogue_archive
+
+    session_id = "repeated-append-only"
+    legacy = [
+        {
+            "session_id": session_id,
+            "timestamp": "2026-12-03T10:00:00",
+            "user": "نعم، أكمل.",
+            "assistant": "حسنًا.",
+        },
+        {
+            "session_id": session_id,
+            "timestamp": "2026-12-03T10:05:00",
+            "user": "نعم، أكمل.",
+            "assistant": "حسنًا.",
+        },
+    ]
+    current = [
+        {
+            "session_id": session_id,
+            "exchange_id": f"canonical-{index}",
+            "exchange_index": index,
+            "timestamp": f"2026-12-03T10:0{index * 5}:00",
+            "user": "نعم، أكمل.",
+            "assistant": "حسنًا.",
+        }
+        for index in (1, 2)
+    ]
+
+    merged = _merge_append_only_dialogue_archive(legacy, current)
+
+    assert len(merged) == 2
+    assert [item["exchange_index"] for item in merged] == [1, 2]
+
+
+def test_dialogue_checkpoint_save_preserves_outer_and_nested_identity(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    outer_id = "checkpoint-outer-save"
+    inner_id = "dialogue-inner-save"
+    old_exchange = {
+        "session_id": inner_id,
+        "exchange_id": "inner-save-1",
+        "exchange_index": 1,
+        "timestamp": "2026-12-04T10:00:00",
+        "user": "بدأنا مشروع النحت.",
+        "assistant": "توقفنا عند طبقة الحماية.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "personal_chat",
+    }
+    saved_record = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "created_at": "2026-12-04T09:00:00",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": [old_exchange],
+            "exchange_archive": [old_exchange],
+            "exchange_sequence": 1,
+        },
+    }
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [saved_record])
+    monkeypatch.setattr(session_state, "load_session", lambda: {})
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda wanted: saved_record if wanted == outer_id else {},
+    )
+    monkeypatch.setattr(session_state, "_write_session_detail", lambda _record: None)
+    monkeypatch.setattr(session_state, "_append_recent_archive", lambda _record: None)
+    monkeypatch.setattr(session_state, "_enrich_session_fields", lambda _record: None)
+
+    state = {
+        "session_id": inner_id,
+        "active_restored_session_id": inner_id,
+        "active_restored_topic": "النحت البارز",
+        "active_restored_checkpoint_id": outer_id,
+        "last_topic": "النحت البارز",
+        "exchange_sequence": 2,
+        "history": [],
+        "exchange_archive": [
+            old_exchange,
+            {
+                "session_id": inner_id,
+                "exchange_id": "inner-save-2",
+                "exchange_index": 2,
+                "timestamp": "2026-12-04T10:01:00",
+                "user": "أكمل من النقطة السابقة.",
+                "assistant": "نواصل من طبقة الحماية.",
+                "target": "النحت البارز",
+                "context_kind": "dialogue",
+                "conversation_domain": "general",
+                "intent": "personal_chat",
+            },
+        ],
+        "failed_exchange_archive": [],
+    }
+
+    result = session_state.save_dialogue_checkpoint(dialogue_state=state)
+
+    assert result["session_id"] == outer_id
+    assert result["dialogue_state"]["session_id"] == inner_id
+    assert len(result["dialogue_state"]["transcript_archive"]) == 2
+    assert result["dialogue_state"]["transcript_archive"][-1]["exchange_id"] == "inner-save-2"

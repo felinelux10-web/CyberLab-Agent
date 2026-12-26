@@ -768,6 +768,9 @@ class Agent:
                 restored = self.dialogue_memory.restore_snapshot(
                     dialogue_state,
                     explicit_saved_session=explicit_saved_session,
+                    checkpoint_session_id=(
+                        str(saved.get("session_id") or "").strip() or None
+                    ),
                 )
             context_restored = False
             if session_type in {"work", "mixed"} and self.context and isinstance(context_state, dict):

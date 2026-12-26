@@ -1617,6 +1617,7 @@ class ConversationManager:
         if not dialogue_memory.restore_snapshot(
             restore_payload,
             explicit_saved_session=True,
+            checkpoint_session_id=wanted_id,
         ):
             return None
         restored_state = getattr(dialogue_memory, "state", None)
