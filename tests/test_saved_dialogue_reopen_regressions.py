@@ -525,3 +525,108 @@ def test_clear_restored_reference_keeps_checkpoint_persistence_anchor():
     assert snapshot["active_restored_session_id"] is None
     assert snapshot["active_restored_topic"] is None
     assert snapshot["active_restored_checkpoint_id"] == "checkpoint-outer-clear"
+
+
+
+def test_reopened_dialogue_continuation_is_archived_but_report_is_read_only():
+    from lab_v4_dev.core.agent import _should_archive_dialogue_exchange
+
+    assert _should_archive_dialogue_exchange(
+        "L-SESSION",
+        {"context_action": "reopen_and_continue"},
+    )
+    assert _should_archive_dialogue_exchange(
+        "L-SESSION",
+        {"confirm_workstream_id": "workstream-1"},
+    )
+    assert not _should_archive_dialogue_exchange(
+        "L-SESSION",
+        {"context_action": "restore"},
+    )
+    assert not _should_archive_dialogue_exchange(
+        "L-SESSION",
+        {"output_kind": "summary"},
+    )
+
+
+def test_topic_search_keeps_reopen_intent_pending_until_user_selects(monkeypatch):
+    from lab_v4_dev.core.orchestrator_handlers.sessions import handle_session_restore
+    from lab_v4_dev.memory import dialogue_knowledge, retrieval_contracts, session_state
+
+    saved_id = "saved-topic-candidate-70"
+    saved = {
+        "session_id": saved_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "summary": "جلسة عن النحت البارز.",
+        "dialogue_state": {
+            "session_id": saved_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": [],
+        },
+    }
+    memory = SimpleNamespace(
+        state=SimpleNamespace(session_id="live-dialogue", pending_clarification=None)
+    )
+    orchestrator = SimpleNamespace(
+        services=SimpleNamespace(
+            dialogue_memory=memory,
+            restore_session_snapshot=lambda *_a, **_k: (_ for _ in ()).throw(
+                AssertionError("topic search must not activate a session")
+            ),
+        ),
+        agent=SimpleNamespace(memory=SimpleNamespace(conversations=None)),
+    )
+    candidate_hit = SimpleNamespace(metadata={
+        "session_id": saved_id,
+        "match_score": 0.93,
+        "title": saved["title"],
+        "summary": saved["summary"],
+    })
+    evidence_hit = SimpleNamespace(metadata={
+        "session_id": saved_id,
+        "exchange_id": "saved-topic-exchange-1",
+        "user": "ناقشنا تشكيل الجبس في النحت البارز.",
+        "assistant": "توقفنا عند طبقة الحماية النهائية.",
+        "matched_terms": ["النحت البارز", "الجبس"],
+    })
+    monkeypatch.setattr(
+        retrieval_contracts,
+        "search_saved_sessions",
+        lambda *_a, **_k: SimpleNamespace(hits=[candidate_hit]),
+    )
+    monkeypatch.setattr(
+        retrieval_contracts,
+        "retrieve_dialogue_evidence",
+        lambda *_a, **_k: SimpleNamespace(hits=[evidence_hit]),
+    )
+    monkeypatch.setattr(
+        dialogue_knowledge,
+        "retrieve_completed_dialogue_exchanges",
+        lambda _record: ("", []),
+    )
+    monkeypatch.setattr(session_state, "get_session_index", lambda: [saved])
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_id",
+        lambda wanted: saved if wanted == saved_id else {},
+    )
+
+    result = handle_session_restore(
+        orchestrator,
+        Intent.SESSION_RESTORE,
+        raw="أريد استرجاع الجلسة المحفوظة الخاصة بالفن التشكيلي والنحت البارز",
+        session_selector={
+            "kind": "search",
+            "query": "الفن التشكيلي والنحت البارز",
+            "report_mode": "summary",
+            "output_kind": "summary",
+            "operation": "search_topic",
+            "on_selection": "reopen",
+        },
+    )
+
+    assert result["status"] == "needs_clarification"
+    assert memory.state.pending_clarification["kind"] == "saved_session_choice"
+    assert memory.state.pending_clarification["on_selection"] == "reopen"
+    assert memory.state.pending_clarification["candidates"][0]["session_id"] == saved_id

@@ -31,6 +31,20 @@ _RECOVERABLE_EXECUTION_INTENTS = {
 
 
 
+def _should_archive_dialogue_exchange(route: str, result: dict) -> bool:
+    """Persist live dialogue and explicit saved-dialogue continuation turns."""
+    route_value = str(route or "").strip().upper()
+    if route_value in {"L-SOCIAL", "L-LIVE", "L-FACT", "P-TOOL"}:
+        return True
+    if route_value == "L-SESSION":
+        return (
+            bool(result.get("confirm_workstream_id"))
+            or str(result.get("context_action") or "").casefold()
+            == "reopen_and_continue"
+        )
+    return False
+
+
 class Agent:
 
     def __init__(self):
@@ -466,12 +480,8 @@ class Agent:
                 archive is not None
                 and session_id
                 and canonical_exchange is not None
-                and (
-                    dialogue_route in {"L-SOCIAL", "L-LIVE", "L-FACT", "P-TOOL"}
-                    or (
-                        dialogue_route == "L-SESSION"
-                        and bool(result_data.get("confirm_workstream_id"))
-                    )
+                and _should_archive_dialogue_exchange(
+                    dialogue_route, result_data,
                 )
             ):
                 result_intent = result_data.get("intent")
