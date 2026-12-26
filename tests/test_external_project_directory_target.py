@@ -72,3 +72,45 @@ def test_dependency_and_impact_handlers_request_a_file_when_target_is_missing():
     assert handle_dependencies(object(), Intent.DEPENDENCIES, raw="اعتماديات")["status"] == "needs_target"
     assert handle_impact_chain_query(object(), Intent.IMPACT_CHAIN_QUERY, raw="تأثير شامل")["status"] == "needs_target"
     assert handle_criticality_query(object(), Intent.CRITICALITY_QUERY, raw="خطورة")["status"] == "needs_target"
+
+
+
+def test_read_file_denies_forbidden_paths_before_auditing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from lab_v4_dev.core import project_context, audit
+    from lab_v4_dev.core.orchestrator_handlers.project_inspection import handle_read_file
+
+    source = tmp_path / "sensitive.txt"
+    source.write_text("must not be read", encoding="utf-8")
+    events = []
+
+    monkeypatch.setattr(project_context, "is_safe_project_path", lambda _path: False)
+    monkeypatch.setattr(audit, "emit_event", lambda *args, **kwargs: events.append(args))
+
+    result = handle_read_file(
+        SimpleNamespace(),
+        Intent.READ_FILE,
+        target=str(source),
+        raw=f"اقرأ {source}",
+    )
+
+    assert result["status"] == "denied"
+    assert result["failure_reason"] == "forbidden_system_path"
+    assert events == []
+
+
+def test_read_file_rejects_directory_targets(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from lab_v4_dev.core.orchestrator_handlers.project_inspection import handle_read_file
+    from lab_v4_dev.awareness import project_index
+
+    monkeypatch.setattr(project_index, "search_index", lambda _query: [])
+    result = handle_read_file(
+        SimpleNamespace(),
+        Intent.READ_FILE,
+        target=str(tmp_path),
+        raw=f"اقرأ {tmp_path}",
+    )
+
+    assert result["status"] == "failed"
+    assert result["failure_reason"] == "file_not_found"
