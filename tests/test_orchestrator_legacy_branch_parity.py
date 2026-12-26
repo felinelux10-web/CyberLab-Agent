@@ -116,10 +116,11 @@ def test_special_ordering_response_cache_registry_unsupported():
 
 def test_file_impact_specialized_reverse_dependency_mode_precedes_general_impact():
     source = inspect.getsource(project_analysis.handle_file_impact)
-    specialized = source.index('if any(w in (raw or "")')
+    raw_normalization = source.index('raw_text = str(raw or "")')
+    specialized = source.index("if any(w in raw_text")
     general = source.index("else:", specialized)
 
-    assert specialized < general
+    assert raw_normalization < specialized < general
     assert "get_impact(q)" in source
     assert 'impact.get("imported_by", [])' in source
 
