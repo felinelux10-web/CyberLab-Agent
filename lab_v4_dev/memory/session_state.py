@@ -1362,6 +1362,7 @@ def session_selector(raw: str) -> dict:
         return {"kind": "previous_dialogue", "report_mode": report_mode}
 
     explicit_saved_topic_match = re.search(
+        r"^(?:(?:من فضلك|رجاء|رجاءً)\s+)?"
         r"(?:(?:اريد|احتاج|ارغب)\s+(?:ان\s+)?"
         r"(?:استرجاع|استرجع|استعادة|استعد|افتح|استكمل|اكمل|تابع|واصل)|"
         r"(?:استرجاع|استرجع|استعادة|استعد|افتح|استكمل|اكمل|تابع|واصل))"
@@ -1390,6 +1391,8 @@ def session_selector(raw: str) -> dict:
     # are explicit requests to retrieve a prior discussion by its topic.
     # Do not let them fall through to a generic knowledge answer.
     topic_recall_match = re.search(
+        r"^(?:(?:من فضلك|رجاء|رجاءً)\s+)?"
+        r"(?:(?:اريد|احتاج|ارغب)\s+(?:ان\s+)?|)"
         r"(?:استرجع|استرجاع|نسترجع|استعادة|استعد)"
         r".{0,120}?(?:موضوع|الموضوع)\s+(.+?)"
         r"(?=\s+(?:ثم|بعد ذلك|دون|بدون)\b|[؟?،؛]|$)",
