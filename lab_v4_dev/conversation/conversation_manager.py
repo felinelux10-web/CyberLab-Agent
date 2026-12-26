@@ -1503,20 +1503,35 @@ class ConversationManager:
         return any(term in normalized for term in detail_terms)
 
     @staticmethod
-    def _continue_saved_dialogue(text: str, session_id: str) -> dict | None:
-        """Continue one saved dialogue without importing it into live memory."""
+    def _continue_saved_dialogue(
+        text: str,
+        session_id: str,
+        dialogue_memory=None,
+    ) -> dict | None:
+        """Reopen the exact saved dialogue, answer from it, and append the new turn."""
         from lab_v4_dev.memory.session_state import (
             _dialogue_exchanges, _dialogue_exchange_subject,
             _is_dialogue_control_text, get_session_by_id,
         )
 
-        saved = get_session_by_id(session_id)
+        if dialogue_memory is None or not callable(
+            getattr(dialogue_memory, "restore_snapshot", None)
+        ):
+            return None
+        wanted_id = str(session_id or "").strip()
+        if not wanted_id:
+            return None
+        saved = get_session_by_id(wanted_id)
         if (
             not isinstance(saved, dict)
-            or str(saved.get("session_id") or "").strip() != str(session_id).strip()
+            or str(saved.get("session_id") or "").strip() != wanted_id
             or str(saved.get("session_type") or "").casefold() != "dialogue"
         ):
             return None
+        dialogue = saved.get("dialogue_state")
+        if not isinstance(dialogue, dict):
+            return None
+
         exchanges = _dialogue_exchanges(saved)
         meaningful = [
             item for item in exchanges
@@ -1527,12 +1542,15 @@ class ConversationManager:
         if not meaningful:
             return None
 
-        dialogue = saved.get("dialogue_state") or {}
-        stored_topic = str(dialogue.get("last_topic") or "").strip() if isinstance(dialogue, dict) else ""
+        stored_topic = str(dialogue.get("last_topic") or "").strip()
         topic = stored_topic if stored_topic and not _is_dialogue_control_text(stored_topic) else ""
         if not topic:
             topic = next(
-                (_dialogue_exchange_subject(item) for item in reversed(meaningful) if _dialogue_exchange_subject(item)),
+                (
+                    _dialogue_exchange_subject(item)
+                    for item in reversed(meaningful)
+                    if _dialogue_exchange_subject(item)
+                ),
                 "",
             )
         latest = meaningful[-1]
@@ -1543,41 +1561,74 @@ class ConversationManager:
             domain = "general"
 
         history = []
-        for exchange in meaningful:
+        for exchange in meaningful[-32:]:
             exchange_domain = str(exchange.get("conversation_domain") or domain).casefold()
             exchange_kind = str(exchange.get("context_kind") or "dialogue").casefold()
             for role, key in (("user", "user"), ("assistant", "assistant")):
                 value = str(exchange.get(key) or "").strip()
                 if value:
                     history.append({
-                        "role": role, "content": value, "target": exchange.get("target"),
-                        "context_kind": exchange_kind, "conversation_domain": exchange_domain,
-                        "session_id": session_id,
+                        "role": role,
+                        "content": value,
+                        "target": exchange.get("target"),
+                        "context_kind": exchange_kind,
+                        "conversation_domain": exchange_domain,
+                        "session_id": wanted_id,
                     })
 
         parsed = {
-            "intent": Intent.PERSONAL_CHAT, "target": topic,
+            "intent": Intent.PERSONAL_CHAT,
+            "target": topic,
             "entity_type": "CONCEPT" if topic else "REFERENCE",
             "conversation_domain": domain,
             "conversation_act": "CONVERSATION_CONTINUATION",
-            "response_attributes": {"dialogue_recovery": "saved_session_continuation"},
+            "confidence": 0.9,
+            "semantic_pattern": "SAVED_DIALOGUE_REOPEN_CONTINUATION",
+            "source": "saved_dialogue_reopen",
         }
         semantic = {
-            "intent": "personal_chat", "target": topic,
+            "intent": "personal_chat",
+            "target": topic,
             "conversation_domain": domain,
             "conversation_act": "CONVERSATION_CONTINUATION",
             "context_kind": "dialogue",
+            "context_transition": "continue",
         }
         result = answer_local_response(text, parsed, semantic, history=history)
-        if not isinstance(result, dict):
+        if not isinstance(result, dict) or str(result.get("status") or "").casefold() != "success":
             return None
+
+        # Activation happens only after a usable response has been prepared.
+        # The state keeps the original saved identity and its monotonic sequence.
+        if not dialogue_memory.restore_snapshot(
+            dialogue,
+            explicit_saved_session=True,
+        ):
+            return None
+        restored_state = getattr(dialogue_memory, "state", None)
+        if str(getattr(restored_state, "session_id", "") or "").strip() != wanted_id:
+            return None
+
         result = dict(result)
         result.update({
-            "status": "success", "source": "saved_dialogue_local_continuation",
-            "session_id": session_id, "output_kind": "continue_topic",
+            "status": "success",
+            "source": "saved_dialogue_local_continuation",
+            "intent": Intent.PERSONAL_CHAT,
+            "target": topic,
+            "semantic_request": semantic,
+            "session_id": wanted_id,
+            "output_kind": "continue_topic",
             "evidence_scope": "saved_session",
-            "context_action": "saved_session_followup", "executed": False,
+            "context_action": "reopen_and_continue",
+            "executed": False,
         })
+        dialogue_memory.update(
+            text,
+            result,
+            mode="CHAT",
+            parsed=parsed,
+            context_transition="continue",
+        )
         return result
 
     def _attach_route_decision(self, result: dict, decision: RouteDecision) -> dict:
@@ -1938,7 +1989,7 @@ class ConversationManager:
 
         if active_report_continue and selected_saved_session_id:
             continuation = self._continue_saved_dialogue(
-                user_input, selected_saved_session_id,
+                user_input, selected_saved_session_id, self.dialogue_memory,
             )
             if continuation is not None:
                 decision = self.finalize_route(
@@ -2024,14 +2075,21 @@ class ConversationManager:
         # from that exact saved record. Do not let the generic live-dialogue
         # continuation path consume it or substitute the current session.
         if (
-            selected_session.get("kind") == "number"
+            selected_session.get("kind") in {"number", "id"}
             and selected_session.get("output_kind") == "continue_topic"
         ):
-            from lab_v4_dev.memory.session_state import get_session_by_number
-            numbered = get_session_by_number(selected_session.get("number"))
-            saved_id = str((numbered or {}).get("session_id") or "").strip()
+            from lab_v4_dev.memory.session_state import (
+                get_session_by_number, get_session_by_id,
+            )
+            if selected_session.get("kind") == "number":
+                selected_record = get_session_by_number(selected_session.get("number"))
+            else:
+                selected_record = get_session_by_id(selected_session.get("session_id"))
+            saved_id = str((selected_record or {}).get("session_id") or "").strip()
             continuation = (
-                self._continue_saved_dialogue(user_input, saved_id)
+                self._continue_saved_dialogue(
+                    user_input, saved_id, self.dialogue_memory,
+                )
                 if saved_id else None
             )
             if continuation is None:
