@@ -520,7 +520,20 @@ def handle_read_external_project(orchestrator, intent, *, target=None, raw=None)
     if switched["status"] != "success":
         return {"status":"failed","intent":intent,"text":switched["message"]}
     from lab_v4_dev.awareness.ts_reader import scan_project
-    snapshot = scan_project(path)
+    try:
+        snapshot = scan_project(path)
+    except Exception as exc:
+        rollback = set_active_project(previous_project.root)
+        return {
+            "status": "failed", "intent": intent,
+            "failure_reason": "external_project_scan_failed",
+            "rollback_status": rollback.get("status", "unknown"),
+            "text": (
+                "تعذر فحص المشروع الخارجي؛ "
+                "تمت محاولة استعادة المشروع السابق. "
+                f"السبب: {type(exc).__name__}"
+            ),
+        }
     from lab_v4_dev.core.audit import emit_event
     emit_event("project.switched", source="orchestrator", context={"project_root": path}, details={"previous_root": previous_project.root, "new_root": path, "reason": "read_external_project"})
     emit_event("project.external_scan", source="orchestrator", context={"project_root": path}, details={"project_type": snapshot.get("project_type"), "total_files": snapshot.get("total_files"), "entry_points": snapshot.get("entry_points", []), "critical_files": snapshot.get("critical_files", [])[:10]})
