@@ -27,9 +27,25 @@ def handle_read_file(orchestrator, intent, *, target=None, raw=None):
                     if inside_project and os.path.isfile(candidate_path):
                         full_path = candidate_path
 
+        from lab_v4_dev.core.project_context import (
+            get_active_project_root, is_safe_project_path,
+        )
+        full_path = os.path.realpath(os.path.abspath(full_path))
+        if not os.path.isfile(full_path):
+            return {
+                "status": "failed", "intent": intent,
+                "failure_reason": "file_not_found",
+                "message": f"غير موجود أو ليس ملفاً عادياً: {target}",
+            }
+        if not is_safe_project_path(full_path):
+            return {
+                "status": "denied", "intent": intent,
+                "failure_reason": "forbidden_system_path",
+                "message": "رفضت قراءة مسار نظام محظور.",
+            }
+
         with open(full_path, encoding="utf-8") as source_file:
             content = source_file.read()
-        from lab_v4_dev.core.project_context import get_active_project_root
         from lab_v4_dev.core.audit import emit_event
         emit_event(
             "project.file_read", source="orchestrator",
@@ -45,7 +61,13 @@ def handle_read_file(orchestrator, intent, *, target=None, raw=None):
             "output": content[:2000], "file": full_path,
         }
     except FileNotFoundError:
-        return {"status": "failed", "message": f"غير موجود: {target}"}
+        return {"status": "failed", "intent": intent,
+                "failure_reason": "file_not_found",
+                "message": f"غير موجود: {target}"}
+    except (OSError, UnicodeError) as exc:
+        return {"status": "failed", "intent": intent,
+                "failure_reason": "file_read_error",
+                "message": f"تعذرت قراءة الملف: {type(exc).__name__}"}
 
 
 def handle_project_scan(orchestrator, intent, *, target=None, raw=None):
