@@ -8158,7 +8158,13 @@ class ConversationManager:
             response_attributes = (parsed or {}).get("response_attributes") or {}
             if (
                 isinstance(route_decision, RouteDecision)
-                and route_decision.evidence_scope in {"live_exchanges", "saved_session"}
+                and (
+                    route_decision.evidence_scope in {"live_exchanges", "saved_session"}
+                    or (
+                        route_decision.route == "L-FACT"
+                        and bool(self._active_restored_session())
+                    )
+                )
                 and (
                     response_attributes.get("dialogue_recall")
                     or response_attributes.get("history_query")
