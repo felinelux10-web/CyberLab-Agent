@@ -143,6 +143,16 @@ class ConversationManager:
         self._handle_system = lambda text, *args, **kwargs: self.process(text, *args, **kwargs)
         self._handle_follow_up = lambda text, *args, **kwargs: self.process(text, *args, **kwargs)
 
+    def _active_restored_session(self):
+        getter = getattr(self.dialogue_memory, "active_restored_session", None)
+        if not callable(getter):
+            return None
+        try:
+            value = getter()
+            return value if isinstance(value, dict) else None
+        except Exception:
+            return None
+
     def finalize_route(
         self,
         *,
@@ -417,7 +427,7 @@ class ConversationManager:
             requested_output = "none"
         elif route == "L-SESSION" and requested_output == "none" and selector_kind not in {"collection", "list"}:
             requested_output = "report"
-        restored_owner = self.dialogue_memory.active_restored_session()
+        restored_owner = self._active_restored_session()
         restored_checkpoint_id = str(
             getattr(live_state, "active_restored_checkpoint_id", "") or ""
         ).strip()
@@ -6225,7 +6235,7 @@ class ConversationManager:
             agent = getattr(self.orchestrator, "agent", None)
             memory = getattr(agent, "memory", None)
             archive = getattr(memory, "conversations", None)
-            restored_owner = self.dialogue_memory.active_restored_session() if self.dialogue_memory else None
+            restored_owner = self._active_restored_session()
             archive_session_id = str(
                 (restored_owner or {}).get("session_id") or current_session_id or ""
             ).strip()
@@ -8168,8 +8178,7 @@ class ConversationManager:
                     or str((parsed or {}).get("conversation_act") or "").upper()
                     in {"CONVERSATION_CONTINUATION", "TOPIC_CONTINUATION_QUERY", "TOPIC_RETURN"}
                     or bool(
-                        callable(getattr(self.dialogue_memory, "active_restored_session", None))
-                        and self.dialogue_memory.active_restored_session()
+                        self._active_restored_session()
                     )
                 )
             ):
@@ -8179,7 +8188,7 @@ class ConversationManager:
                     memory = getattr(agent, "memory", None)
                     archive = getattr(memory, "conversations", None)
                     state = getattr(self.dialogue_memory, "state", None)
-                    restored_owner = self.dialogue_memory.active_restored_session()
+                    restored_owner = self._active_restored_session()
                     live_session_id = str(
                         (restored_owner or {}).get("session_id")
                         or getattr(state, "session_id", "")
@@ -8217,7 +8226,7 @@ class ConversationManager:
                                 limit=8,
                             )
                         if retrieved:
-                            history = [
+                            retrieved_history = [
                                 {
                                     "role": role,
                                     "content": str(item.get(field) or ""),
@@ -8231,10 +8240,31 @@ class ConversationManager:
                                     "exchange_id": str(item.get("exchange_id") or ""),
                                     "exchange_index": item.get("exchange_index"),
                                 }
-                                for item in retrieved
+                                for item in sorted(
+                                    retrieved,
+                                    key=lambda value: (
+                                        str(value.get("timestamp") or ""),
+                                        int(value.get("exchange_index") or 0),
+                                    ),
+                                )
                                 for role, field in (("user", "user"), ("assistant", "assistant"))
                                 if str(item.get(field) or "").strip()
-                            ][-32:]
+                            ]
+                            combined_history = []
+                            seen_history = set()
+                            for turn in retrieved_history + list(history or []):
+                                if not isinstance(turn, dict):
+                                    continue
+                                key = (
+                                    str(turn.get("role") or ""),
+                                    str(turn.get("content") or ""),
+                                    str(turn.get("exchange_id") or ""),
+                                )
+                                if key in seen_history:
+                                    continue
+                                seen_history.add(key)
+                                combined_history.append(turn)
+                            history = combined_history[-32:]
                 except Exception as archive_error:
                     # Retrieval is additive; preserve the existing bounded
                     # dialogue history if the archive is unavailable.
