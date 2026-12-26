@@ -320,8 +320,13 @@ class DialogueMemory:
                 or next(
                     (
                         str(item.get("target") or "").strip()
-                        for item in reversed(restored.exchange_archive or [])
-                        if isinstance(item, dict) and str(item.get("target") or "").strip()
+                        for item in reversed(substantive)
+                        if (
+                            isinstance(item, dict)
+                            and str(item.get("target") or "").strip()
+                            and not _is_dialogue_control_exchange(item)
+                            and not _is_dialogue_control_text(item.get("target"))
+                        )
                     ),
                     None,
                 )

@@ -670,7 +670,7 @@ def test_restore_filters_control_turns_from_live_history_but_preserves_archive()
         "exchange_index": 15,
         "user": "ماعي اهم المخغور التي تناولناها في الحلسة 70",
         "assistant": "هذا رد تقرير قديم.",
-        "target": "",
+        "target": "ماعي اهم المخغور في الحلسة",
         "context_kind": "dialogue",
         "conversation_domain": "general",
         "intent": "session_restore",
@@ -681,7 +681,7 @@ def test_restore_filters_control_turns_from_live_history_but_preserves_archive()
         "exchange_index": 16,
         "user": "ملذا ناقشنا في الجلسة رقم 70",
         "assistant": "هذا رد استرجاع آخر.",
-        "target": "",
+        "target": "ملذا ناقشنا في الجلسة",
         "context_kind": "dialogue",
         "conversation_domain": "general",
         "intent": "session_restore",
@@ -711,3 +711,4 @@ def test_restore_filters_control_turns_from_live_history_but_preserves_archive()
     assert len(snapshot["history"]) == 2
     assert snapshot["history"][0]["content"] == substantive["user"]
     assert snapshot["history"][1]["content"] == substantive["assistant"]
+    assert snapshot["last_assistant_response"] == substantive["assistant"]
