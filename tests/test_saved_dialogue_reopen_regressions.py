@@ -845,3 +845,61 @@ def test_conversation_archive_fts_exposes_outer_checkpoint_identity():
     assert matches
     assert matches[0]["session_id"] == "dialogue-inner-fts"
     assert matches[0]["checkpoint_session_id"] == "checkpoint-outer-fts"
+
+
+
+def test_saved_dialogue_report_uses_last_substantive_exchange_not_recall_noise():
+    from lab_v4_dev.memory.session_state import build_session_restore_summary
+
+    session_id = "saved-dialogue-report-control-filter"
+    substantive = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:9",
+        "exchange_index": 9,
+        "user": "انا استعمل الصباغة المائية وأضع طبقة نهائية للوقاية.",
+        "assistant": "توقفنا عند اختيار طبقة الحماية الشفافة.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "personal_chat",
+    }
+    control_one = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:15",
+        "exchange_index": 15,
+        "user": "ماعي اهم المخغور التي تناولناها في الحلسة 70",
+        "assistant": "هذا رد تقرير قديم لا يمثل موضوع الجلسة.",
+        "target": "ماعي اهم المخغور في الحلسة",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "session_restore",
+    }
+    control_two = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:16",
+        "exchange_index": 16,
+        "user": "ملذا ناقشنا في الجلسة رقم 70",
+        "assistant": "هذا رد استرجاع آخر لا يمثل موضوع الجلسة.",
+        "target": "ملذا ناقشنا في الجلسة",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "session_restore",
+    }
+    record = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "dialogue_state": {
+            "session_id": session_id,
+            "last_topic": "مرحبا",
+            "transcript_archive": [substantive, control_one, control_two],
+            "exchange_archive": [substantive, control_one, control_two],
+        },
+    }
+
+    report = build_session_restore_summary(record, report_mode="standard")
+
+    assert "طبقة الحماية الشفافة" in report
+    assert "ماعي اهم المخغور" not in report
+    assert "ملذا ناقشنا" not in report
+    assert "هذا رد تقرير قديم" not in report
