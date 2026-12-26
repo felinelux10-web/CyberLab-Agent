@@ -2073,8 +2073,6 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
             by_id.setdefault((session_id, exchange_id), position)
         if exchange_index > 0:
             by_sequence.setdefault((session_id, exchange_index), position)
-        else:
-            return
 
     for position, item in enumerate(merged):
         register(position, item)
