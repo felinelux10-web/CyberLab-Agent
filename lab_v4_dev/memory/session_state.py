@@ -572,11 +572,7 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     result["_transcript_source"] = "legacy+sqlite"
     return result
 
-def _saved_dialogue_search_content(
-    item: dict,
-    *,
-    include_identity: bool = False,
-) -> list[str] | tuple[list[str], str | None]:
+def _saved_dialogue_search_content(item: dict) -> list[str]:
     """Read searchable topic evidence from all exact-session dialogue stores."""
     from lab_v4_dev.memory.dialogue_knowledge import (
         _is_dialogue_scope_exchange,
@@ -585,7 +581,7 @@ def _saved_dialogue_search_content(
 
     session_id = str(item.get("session_id") or "").strip()
     if not session_id:
-        return ([], None) if include_identity else []
+        return []
 
     detail = dict(item) if isinstance(item.get("dialogue_state"), dict) else {}
     if str(detail.get("session_id") or "").strip() != session_id:
@@ -696,12 +692,40 @@ def _saved_dialogue_search_content(
     # only for legacy sessions that have no exchange archive at all; an archive
     # containing only control/work exchanges must not become a false topic hit.
     parts = dialogue_parts if archives else metadata_parts
-    content = [
+    return [
         part.strip()
         for part in parts
         if str(part or "").strip()
     ]
-    return (content, dialogue_id) if include_identity else content
+
+
+def _saved_dialogue_session_id(item: dict) -> str:
+    """Resolve the exact nested dialogue owner for one outer saved record."""
+    outer_id = str(item.get("session_id") or "").strip()
+    if not outer_id:
+        return ""
+    detail = dict(item) if isinstance(item.get("dialogue_state"), dict) else {}
+    if str(detail.get("session_id") or "").strip() != outer_id:
+        detail = _load_session_detail(outer_id)
+    if (
+        not isinstance(detail, dict)
+        or str(detail.get("session_id") or "").strip() != outer_id
+    ):
+        return outer_id
+    dialogue = detail.get("dialogue_state")
+    if not isinstance(dialogue, dict):
+        return outer_id
+    nested_id = str(dialogue.get("session_id") or "").strip()
+    if not nested_id or nested_id == outer_id:
+        return outer_id
+    from lab_v4_dev.memory.dialogue_knowledge import (
+        _nested_dialogue_archive_has_provenance,
+    )
+    return (
+        nested_id
+        if _nested_dialogue_archive_has_provenance(dialogue, nested_id)
+        else outer_id
+    )
 
 
 def _fuzzy_dialogue_match_score(query: str, content: list[str]) -> float:
@@ -772,11 +796,8 @@ def search_sessions(query: str = "", *, status: str | None = None,
             continue
         candidate = dict(item)
         if str(item.get("session_type") or "").casefold() == "dialogue":
-            content, nested_id = _saved_dialogue_search_content(
-                item, include_identity=True,
-            )
-            candidate["_dialogue_content"] = content
-            candidate["_dialogue_session_id"] = nested_id or outer_id
+            candidate["_dialogue_content"] = _saved_dialogue_search_content(item)
+            candidate["_dialogue_session_id"] = _saved_dialogue_session_id(item)
         candidates.append(candidate)
 
     if not needle:
@@ -826,12 +847,9 @@ def search_sessions(query: str = "", *, status: str | None = None,
                         continue
                     if project and str(project).casefold() not in _session_text(detail).casefold():
                         continue
-                    content, nested_id = _saved_dialogue_search_content(
-                        detail, include_identity=True,
-                    )
                     candidate = dict(detail)
-                    candidate["_dialogue_content"] = content
-                    candidate["_dialogue_session_id"] = nested_id or outer_id
+                    candidate["_dialogue_content"] = _saved_dialogue_search_content(detail)
+                    candidate["_dialogue_session_id"] = _saved_dialogue_session_id(detail)
                     candidates.append(candidate)
                     by_id[outer_id] = candidate
                     if nested_id:
