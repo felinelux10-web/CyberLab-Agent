@@ -284,6 +284,7 @@ class DialogueMemory:
                         if isinstance(item, dict)
                         and str(item.get("session_id") or "") == restored.session_id
                         and str(item.get("assistant") or "").strip()
+                        and not _is_dialogue_control_exchange(item)
                     ),
                     None,
                 )
@@ -301,6 +302,7 @@ class DialogueMemory:
                     if isinstance(item, dict)
                     and str(item.get("session_id") or "") == restored.session_id
                     and str(item.get("assistant") or "").strip()
+                    and not _is_dialogue_control_exchange(item)
                 ),
                 None,
             ) or next(

@@ -711,4 +711,5 @@ def test_restore_filters_control_turns_from_live_history_but_preserves_archive()
     assert len(snapshot["history"]) == 2
     assert snapshot["history"][0]["content"] == substantive["user"]
     assert snapshot["history"][1]["content"] == substantive["assistant"]
+    assert snapshot["first_assistant_response"] == substantive["assistant"]
     assert snapshot["last_assistant_response"] == substantive["assistant"]
