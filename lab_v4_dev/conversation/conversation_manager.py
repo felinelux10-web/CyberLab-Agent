@@ -1502,11 +1502,10 @@ class ConversationManager:
         )
         return any(term in normalized for term in detail_terms)
 
-    @staticmethod
     def _continue_saved_dialogue(
+        self,
         text: str,
         session_id: str,
-        dialogue_memory=None,
     ) -> dict | None:
         """Reopen the exact saved dialogue, answer from it, and append the new turn."""
         from lab_v4_dev.memory.session_state import (
@@ -1514,6 +1513,7 @@ class ConversationManager:
             _is_dialogue_control_text, get_session_by_id,
         )
 
+        dialogue_memory = self.dialogue_memory
         if dialogue_memory is None or not callable(
             getattr(dialogue_memory, "restore_snapshot", None)
         ):
@@ -1604,8 +1604,18 @@ class ConversationManager:
 
         # Activation happens only after a usable response has been prepared.
         # The state keeps the original saved identity and its monotonic sequence.
+        restore_payload = dict(dialogue)
+        restore_payload["session_id"] = dialogue_session_id
+        if topic:
+            restore_payload["last_topic"] = topic
+            restore_payload["last_target"] = str(latest.get("target") or topic)
+        latest_intent = str(latest.get("intent") or "").strip()
+        if latest_intent and latest_intent.casefold() not in {"none", "unknown"}:
+            restore_payload["last_intent"] = latest_intent
+        if latest.get("entity_type"):
+            restore_payload["last_entity_type"] = latest.get("entity_type")
         if not dialogue_memory.restore_snapshot(
-            dialogue,
+            restore_payload,
             explicit_saved_session=True,
         ):
             return None
@@ -1994,7 +2004,7 @@ class ConversationManager:
 
         if active_report_continue and selected_saved_session_id:
             continuation = self._continue_saved_dialogue(
-                user_input, selected_saved_session_id, self.dialogue_memory,
+                user_input, selected_saved_session_id,
             )
             if continuation is not None:
                 decision = self.finalize_route(
@@ -2093,7 +2103,7 @@ class ConversationManager:
             saved_id = str((selected_record or {}).get("session_id") or "").strip()
             continuation = (
                 self._continue_saved_dialogue(
-                    user_input, saved_id, self.dialogue_memory,
+                    user_input, saved_id,
                 )
                 if saved_id else None
             )

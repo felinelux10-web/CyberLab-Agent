@@ -195,10 +195,13 @@ def test_saved_dialogue_continuation_reopens_and_appends_to_original_identity(mo
     )
 
     memory = DialogueMemory(ContextStore())
-    result = ConversationManager._continue_saved_dialogue(
+    manager = ConversationManager(
+        SimpleNamespace(context=memory.context),
+        memory,
+    )
+    result = manager._continue_saved_dialogue(
         "أكمل الحديث من آخر نقطة",
         session_id,
-        memory,
     )
 
     snapshot = memory.snapshot()
@@ -211,3 +214,106 @@ def test_saved_dialogue_continuation_reopens_and_appends_to_original_identity(mo
     assert snapshot["exchange_archive"][-1]["exchange_index"] == 3
     assert snapshot["exchange_archive"][-1]["user"] == "أكمل الحديث من آخر نقطة"
     assert snapshot["exchange_archive"][-1]["assistant"] == "نكمل من طبقة الحماية النهائية."
+
+
+
+def test_sqlite_transcript_merge_accepts_proven_nested_dialogue_identity(tmp_path, monkeypatch):
+    database_path = tmp_path / "nested-archive.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """CREATE TABLE conversation_messages (
+            id INTEGER PRIMARY KEY,
+            session_id TEXT,
+            exchange_id TEXT,
+            exchange_index INTEGER,
+            speaker TEXT,
+            content TEXT,
+            source TEXT,
+            intent TEXT,
+            topic TEXT,
+            metadata_json TEXT,
+            created_at TEXT
+        )"""
+    )
+    connection.executemany(
+        """INSERT INTO conversation_messages
+           (session_id,exchange_id,exchange_index,speaker,content,source,intent,
+            topic,metadata_json,created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        [
+            ("dialogue-inner", "inner-exchange-1", 1, "user", "تفصيل من SQLite.", "conversation",
+             "personal_chat", "النحت البارز", "{}", "2026-12-02T10:00:00"),
+            ("dialogue-inner", "inner-exchange-1", 1, "assistant", "رد محفوظ من SQLite.", "conversation",
+             "personal_chat", "النحت البارز", "{}", "2026-12-02T10:00:00"),
+        ],
+    )
+    connection.commit()
+    connection.close()
+    monkeypatch.setattr(memory_db, "DB_PATH", str(database_path))
+
+    record = {
+        "session_id": "checkpoint-outer",
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": "dialogue-inner",
+            "transcript_archive": [{
+                "session_id": "dialogue-inner",
+                "exchange_index": 1,
+                "user": "تفصيل من SQLite.",
+                "assistant": "رد محفوظ من SQLite.",
+                "context_kind": "dialogue",
+                "conversation_domain": "general",
+            }],
+        },
+    }
+    merged = _attach_sqlite_dialogue_transcript(record, "checkpoint-outer")
+    transcript = merged["dialogue_state"]["transcript_archive"]
+
+    assert merged["session_id"] == "checkpoint-outer"
+    assert merged["dialogue_state"]["session_id"] == "dialogue-inner"
+    assert len(transcript) == 1
+    assert transcript[0]["exchange_id"] == "inner-exchange-1"
+
+
+def test_saved_dialogue_search_uses_proven_nested_dialogue_identity(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    record = {
+        "session_id": "checkpoint-outer",
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": "dialogue-inner",
+            "transcript_archive": [{
+                "session_id": "dialogue-inner",
+                "exchange_index": 1,
+                "user": "ناقشنا طبقة الحماية الشفافة.",
+                "assistant": "هذه معلومة محفوظة داخل الجلسة.",
+                "context_kind": "dialogue",
+                "conversation_domain": "general",
+                "intent": "personal_chat",
+            }],
+        },
+    }
+    loaded_ids = []
+    monkeypatch.setattr(session_state, "_load_session_detail", lambda _sid: record)
+    def load_sqlite(wanted):
+        loaded_ids.append(wanted)
+        return [{
+            "session_id": wanted,
+            "exchange_id": "inner-exchange-2",
+            "exchange_index": 2,
+            "user": "تفصيل آخر من الأرشيف الداخلي.",
+            "assistant": "رد آخر محفوظ.",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+            "intent": "personal_chat",
+        }]
+    monkeypatch.setattr(session_state, "_load_sqlite_dialogue_exchanges", load_sqlite)
+
+    content = session_state._saved_dialogue_search_content({
+        "session_id": "checkpoint-outer",
+        "session_type": "dialogue",
+    })
+
+    assert loaded_ids == ["dialogue-inner"]
+    assert any("تفصيل آخر من الأرشيف الداخلي" in item for item in content)

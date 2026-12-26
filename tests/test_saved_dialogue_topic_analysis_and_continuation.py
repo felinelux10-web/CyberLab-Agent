@@ -119,7 +119,16 @@ def test_saved_dialogue_continuation_uses_selected_archive_without_mutating_live
         turn["content"] == "ناقشنا العلاقة بين الفن التجريدي والنقش البارز."
         for turn in calls[0][3]
     )
-    assert memory.snapshot() == before
+    snapshot = memory.snapshot()
+    assert snapshot != before
+    assert snapshot["session_id"] == saved["session_id"]
+    assert snapshot["active_restored_session_id"] == saved["session_id"]
+    assert snapshot["last_topic"] == "الفن التجريدي والنقش البارز"
+    assert snapshot["exchange_archive"][-1]["session_id"] == saved["session_id"]
+    assert snapshot["exchange_archive"][-1]["user"] == "أكمل من نفس النقطة"
+    assert snapshot["exchange_archive"][-1]["assistant"] == (
+        "نستأنف من العلاقة بين التكوين والسطح في النقش البارز."
+    )
     assert manager.active_report_session_id == saved["session_id"]
 
 

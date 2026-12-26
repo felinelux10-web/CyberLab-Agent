@@ -394,8 +394,12 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     else:
         dialogue = dict(dialogue)
     dialogue_id = str(dialogue.get("session_id") or wanted).strip()
-    if dialogue_id not in {wanted, str(result.get("session_id") or "").strip()}:
-        return result
+    if dialogue_id != wanted:
+        from lab_v4_dev.memory.dialogue_knowledge import (
+            _nested_dialogue_archive_has_provenance,
+        )
+        if not _nested_dialogue_archive_has_provenance(dialogue, dialogue_id):
+            return result
     exchanges = _load_sqlite_dialogue_exchanges(dialogue_id)
     if not exchanges:
         return result
@@ -590,7 +594,14 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
         dialogue = {}
     dialogue_id = str(dialogue.get("session_id") or "").strip()
     if dialogue_id and dialogue_id != session_id:
-        dialogue = {}
+        from lab_v4_dev.memory.dialogue_knowledge import (
+            _nested_dialogue_archive_has_provenance,
+        )
+        if not _nested_dialogue_archive_has_provenance(dialogue, dialogue_id):
+            dialogue = {}
+            dialogue_id = ""
+    if not dialogue_id:
+        dialogue_id = session_id
 
     metadata_parts = [
         str(dialogue.get("last_topic") or ""),
@@ -627,7 +638,7 @@ def _saved_dialogue_search_content(item: dict) -> list[str]:
 
     # SQLite exchanges are included even when a legacy JSON transcript is
     # non-empty but incomplete. The identity check prevents cross-session bleed.
-    archives.extend(_load_sqlite_dialogue_exchanges(session_id))
+    archives.extend(_load_sqlite_dialogue_exchanges(dialogue_id or session_id))
     seen = set()
     for exchange in archives:
         if isinstance(exchange, str):
