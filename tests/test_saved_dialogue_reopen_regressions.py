@@ -492,3 +492,22 @@ def test_agent_restore_tracks_outer_checkpoint_identity():
     assert snapshot["session_id"] == inner_id
     assert snapshot["active_restored_session_id"] == inner_id
     assert snapshot["active_restored_checkpoint_id"] == outer_id
+
+
+
+def test_clear_restored_reference_keeps_checkpoint_persistence_anchor():
+    memory = DialogueMemory(ContextStore())
+    assert memory.restore_snapshot(
+        {
+            "session_id": "dialogue-inner-clear",
+            "last_topic": "النحت البارز",
+            "exchange_archive": [],
+        },
+        checkpoint_session_id="checkpoint-outer-clear",
+    )
+    memory.clear_restored_session()
+    snapshot = memory.snapshot()
+
+    assert snapshot["active_restored_session_id"] is None
+    assert snapshot["active_restored_topic"] is None
+    assert snapshot["active_restored_checkpoint_id"] == "checkpoint-outer-clear"

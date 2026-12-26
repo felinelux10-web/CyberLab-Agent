@@ -90,7 +90,6 @@ class DialogueMemory:
         """Close the explicit saved-dialogue reference without deleting live state."""
         self.state.active_restored_session_id = None
         self.state.active_restored_topic = None
-        self.state.active_restored_checkpoint_id = None
 
     def active_restored_session(self) -> dict | None:
         """Return the saved-session reference currently owning follow-ups."""

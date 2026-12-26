@@ -519,7 +519,11 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
             prior_id = str(prior.get("exchange_id") or "").strip()
             if exchange_id and not prior_id:
                 prior["exchange_id"] = exchange_id
-            if exchange_index > 0 and not int(prior.get("exchange_index") or 0):
+            try:
+                prior_index = int(prior.get("exchange_index") or 0)
+            except (TypeError, ValueError, OverflowError):
+                prior_index = 0
+            if exchange_index > 0 and prior_index <= 0:
                 prior["exchange_index"] = exchange_index
             aliases = list(prior.get("merged_exchange_ids") or [])
             for alias in (
