@@ -1392,6 +1392,7 @@ def session_selector(raw: str) -> dict:
     # Do not let them fall through to a generic knowledge answer.
     topic_recall_match = re.search(
         r"^(?:(?:من فضلك|رجاء|رجاءً)\s+)?"
+        r"(?:(?:انا|أنا)\s+قلت\s+|قلت\s+لك\s+|سبق\s+ان\s+قلت\s+)?"
         r"(?:(?:اريد|احتاج|ارغب)\s+(?:ان\s+)?|)"
         r"(?:استرجع|استرجاع|نسترجع|استعادة|استعد)"
         r".{0,120}?(?:موضوع|الموضوع)\s+(.+?)"

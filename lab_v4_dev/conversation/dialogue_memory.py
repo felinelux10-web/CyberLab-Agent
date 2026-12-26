@@ -171,6 +171,7 @@ class DialogueMemory:
                 )
             except (TypeError, ValueError, OverflowError):
                 continue
+        substantive = []
         try:
             from lab_v4_dev.memory.session_state import (
                 _dialogue_exchange_subject,
@@ -179,7 +180,7 @@ class DialogueMemory:
             )
         except Exception:
             _dialogue_exchange_subject = None
-            _is_dialogue_control_exchange = None
+            _is_dialogue_control_exchange = lambda _item: False
             _is_dialogue_control_text = lambda _value: False
 
         history_source = [
@@ -265,6 +266,9 @@ class DialogueMemory:
                     restored.first_assistant_response = first_response
                 if last_response:
                     restored.last_assistant_response = last_response
+            elif has_full_transcript:
+                restored.first_assistant_response = None
+                restored.last_assistant_response = None
         if _is_dialogue_control_text(restored.last_topic):
             restored.last_topic = ""
 
