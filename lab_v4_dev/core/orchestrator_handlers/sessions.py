@@ -591,6 +591,7 @@ def handle_session_restore(orchestrator, intent, *, target=None, raw=None, route
                 "report_mode": report_mode,
                 "output_kind": selector.get("output_kind"),
                 "topic_filter": selector.get("topic_filter"),
+                "on_selection": str(selector.get("on_selection") or "view"),
             }
         return {
             "status": "needs_clarification",

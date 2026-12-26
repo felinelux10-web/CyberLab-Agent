@@ -2085,6 +2085,9 @@ class ConversationManager:
                         )
                     )
                 ),
+                "operation": str(
+                    pending_saved_session_selection.get("on_selection") or "view"
+                ),
             }
 
         # A numbered saved-dialogue continuation must be resolved and continued

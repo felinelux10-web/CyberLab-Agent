@@ -31,6 +31,20 @@ def test_session_route_contract_distinguishes_reopen_view_and_topic_search():
     assert mobile_typo["kind"] == "number"
     assert mobile_typo["operation"] == "reopen"
 
+    natural_topic = session_route_contract(
+        "أريد استرجاع الجلسة المحفوظة الخاصة بالفن التشكيلي والنحت البارز "
+        "ونكمل نقاشنا من آخر نقطة توقفنا فيها"
+    )
+    assert natural_topic["kind"] == "search"
+    assert natural_topic["query"] == "الفن التشكيلي والنحت البارز"
+    assert natural_topic["operation"] == "search_topic"
+    assert natural_topic["on_selection"] == "reopen"
+
+    current_conversation_meta = session_route_contract(
+        "هل عرضت أنت تقرير الجلسة المحفوظة رقم 70 هنا في هذه الجلسة؟"
+    )
+    assert current_conversation_meta["kind"] == "reference"
+
 
 def test_explicit_reopen_loads_the_selected_dialogue_snapshot(monkeypatch):
     from lab_v4_dev.memory import session_state

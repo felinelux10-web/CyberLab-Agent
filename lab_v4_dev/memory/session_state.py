@@ -1232,6 +1232,17 @@ def session_selector(raw: str) -> dict:
         text,
         flags=re.IGNORECASE,
     )
+    live_meta_action = any(marker in text for marker in (
+        "عرضت", "كتبت", "قلت", "قلت لي", "اجبت", "أجبت",
+        "اخبرت", "أخبرت", "انكرت", "أنكرت", "اعتذرت", "سالت", "سألت",
+    ))
+    live_meta_reference = any(marker in text for marker in (
+        "هنا", "في هذه الجلسة", "في هذه المحادثة", "في هذا الحوار",
+        "في الجلسة الحالية", "في المحادثة الحالية", "في الحوار الحالي",
+    ))
+    if live_meta_action and live_meta_reference:
+        return {"kind": "reference", "report_mode": "standard"}
+
     explicit_question = bool(re.match(
         r"^(?:ما|ماذا|من|هل|كيف|اين|أين|اذكر|حدد|حدّد|اي|أي|ماهي|ما هي|كم)\b",
         text,
@@ -1263,6 +1274,9 @@ def session_selector(raw: str) -> dict:
         saved_dialogue_continuation = any(marker in text for marker in (
             "اكمل الحديث", "اكمل الحوار", "تابع الحديث", "واصل الحديث",
             "استأنف الحديث", "استئناف الحوار",
+            "نكمل نقاشنا", "نكمل النقاش", "اكمل النقاش", "أكمل النقاش",
+            "تابع النقاش", "نواصل النقاش", "استأنف النقاش",
+            "من اخر نقطة توقفنا", "من آخر نقطة توقفنا",
         ))
         if saved_dialogue_continuation:
             report_mode = "continue_topic"
@@ -1346,6 +1360,31 @@ def session_selector(raw: str) -> dict:
     )
     if last_session_dialogue_reference:
         return {"kind": "previous_dialogue", "report_mode": report_mode}
+
+    explicit_saved_topic_match = re.search(
+        r"(?:(?:اريد|احتاج|ارغب)\s+(?:ان\s+)?"
+        r"(?:استرجاع|استرجع|استعادة|استعد|افتح|استكمل|اكمل|تابع|واصل)|"
+        r"(?:استرجاع|استرجع|استعادة|استعد|افتح|استكمل|اكمل|تابع|واصل))"
+        r".{0,70}?(?:الجلسة|جلسة|الحوار|حوار|المحادثة|محادثة)"
+        r".{0,40}?(?:الخاصة|الخاص|المتعلقة|المتعلق|المخصصة|المخصص|عن|حول|بخصوص|بشأن)\s*(.+?)"
+        r"(?=\s+(?:ونكمل|نكمل|ونتابع|نتابع|ونستكمل|نستكمل|ونواصل|نواصل|ثم|بعد ذلك|"
+        r"من اخر نقطة|من آخر نقطة|في الجلسة|في الحوار)|[؟?،؛]|$)",
+        text,
+    )
+    if explicit_saved_topic_match:
+        topic_query = explicit_saved_topic_match.group(1).strip(" \t\r\n.,،؛:!?؟")
+        topic_query = re.sub(r"^(?:ب|عن|حول)\s*", "", topic_query).strip()
+        topic_query = re.sub(
+            r"\s+(?:ونكمل|نكمل|ونتابع|نتابع|ونستكمل|نستكمل|ونواصل|نواصل).*$",
+            "",
+            topic_query,
+        ).strip()
+        if topic_query:
+            return {
+                "kind": "search",
+                "query": topic_query,
+                "report_mode": "summary",
+            }
 
     # "استرجع موضوع X" and "نسترجع سياق الحوار الذي ناقشنا فيه X"
     # are explicit requests to retrieve a prior discussion by its topic.
@@ -1775,6 +1814,7 @@ def session_route_contract(raw: str) -> dict:
     )
     if selected_kind == "search":
         selection["operation"] = "search_topic"
+        selection["on_selection"] = "reopen" if reopen_action else "view"
     elif selected_kind in {"number", "id", "latest", "previous_dialogue"}:
         selection["operation"] = "reopen" if reopen_action else "view"
     elif selected_kind == "list":
