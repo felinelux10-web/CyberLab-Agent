@@ -400,32 +400,22 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
         )
         if not _nested_dialogue_archive_has_provenance(dialogue, dialogue_id):
             return result
-    exchanges = _load_sqlite_dialogue_exchanges(dialogue_id)
-    if not exchanges:
+
+    sqlite_exchanges = [
+        dict(item)
+        for item in _load_sqlite_dialogue_exchanges(dialogue_id)
+        if isinstance(item, dict)
+        and str(item.get("session_id") or "").strip() == dialogue_id
+    ]
+    if not sqlite_exchanges:
         return result
+
     legacy = dialogue.get("transcript_archive")
     if not isinstance(legacy, list) or not legacy:
         legacy = dialogue.get("exchange_archive")
-
-    merged = []
+    legacy_exchanges = []
     orphaned = list(dialogue.get("orphaned_transcript_records") or [])
-    seen_ids = {}
-    seen_sequences = {}
-    fingerprints = {}
-
-    def normalized(value):
-        return " ".join(str(value or "").split()).casefold()
-
-    def compatible(left, right):
-        # A shared sequence is authoritative only when overlapping source
-        # fields agree. Conflicting rows remain visible instead of being lost.
-        for field in ("user", "assistant", "target"):
-            a, b = normalized(left.get(field)), normalized(right.get(field))
-            if a and b and a != b:
-                return False
-        return True
-
-    for item in [*(legacy if isinstance(legacy, list) else []), *exchanges]:
+    for item in (legacy if isinstance(legacy, list) else []):
         if not isinstance(item, dict):
             continue
         item_session = str(item.get("session_id") or "").strip()
@@ -436,134 +426,16 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
                 "orphan_source": "legacy_dialogue_archive",
             })
             continue
-        if item_session != dialogue_id:
-            continue
+        if item_session == dialogue_id:
+            legacy_exchanges.append(dict(item))
 
-        current = dict(item)
-        exchange_id = str(current.get("exchange_id") or "").strip()
-        try:
-            exchange_index = int(current.get("exchange_index") or 0)
-        except (TypeError, ValueError, OverflowError):
-            exchange_index = 0
-
-        fingerprint = (
-            normalized(current.get("user")),
-            normalized(current.get("assistant")),
-            normalized(current.get("target")),
-        )
-        duplicate_index = seen_ids.get(exchange_id) if exchange_id else None
-
-        # Legacy records often have no exchange_id or timestamp. The durable
-        # per-session sequence is the bridge to the SQLite row in that case.
-        sequence_key = (item_session, exchange_index) if exchange_index > 0 else None
-        sequence_candidate = (
-            seen_sequences.get(sequence_key) if sequence_key is not None else None
-        )
-        if duplicate_index is None and sequence_candidate is not None:
-            if compatible(merged[sequence_candidate], current):
-                duplicate_index = sequence_candidate
-            else:
-                merged[sequence_candidate]["identity_conflict"] = True
-                current["identity_conflict"] = True
-
-        if duplicate_index is None and any(fingerprint):
-            try:
-                from datetime import datetime, timezone
-                current_time = datetime.fromisoformat(
-                    str(current.get("timestamp") or current.get("created_at") or "")
-                )
-                current_time = (
-                    current_time.replace(tzinfo=timezone.utc)
-                    if current_time.tzinfo is None
-                    else current_time.astimezone(timezone.utc)
-                )
-            except (TypeError, ValueError):
-                current_time = None
-
-            for candidate_position in fingerprints.get(fingerprint, []):
-                candidate = merged[candidate_position]
-                try:
-                    candidate_index = int(candidate.get("exchange_index") or 0)
-                except (TypeError, ValueError, OverflowError):
-                    candidate_index = 0
-                if (
-                    candidate_index > 0
-                    and exchange_index > 0
-                    and candidate_index != exchange_index
-                ):
-                    continue
-                try:
-                    candidate_time = datetime.fromisoformat(
-                        str(candidate.get("timestamp") or candidate.get("created_at") or "")
-                    )
-                    candidate_time = (
-                        candidate_time.replace(tzinfo=timezone.utc)
-                        if candidate_time.tzinfo is None
-                        else candidate_time.astimezone(timezone.utc)
-                    )
-                except (TypeError, ValueError):
-                    candidate_time = None
-                if current_time is not None and candidate_time is not None:
-                    try:
-                        within_duplicate_window = (
-                            abs((current_time - candidate_time).total_seconds()) <= 5
-                        )
-                    except TypeError:
-                        within_duplicate_window = False
-                    if within_duplicate_window:
-                        duplicate_index = candidate_position
-                        break
-
-        if duplicate_index is not None:
-            prior = merged[duplicate_index]
-            prior_id = str(prior.get("exchange_id") or "").strip()
-            if exchange_id and not prior_id:
-                prior["exchange_id"] = exchange_id
-            try:
-                prior_index = int(prior.get("exchange_index") or 0)
-            except (TypeError, ValueError, OverflowError):
-                prior_index = 0
-            if exchange_index > 0 and prior_index <= 0:
-                prior["exchange_index"] = exchange_index
-            aliases = list(prior.get("merged_exchange_ids") or [])
-            for alias in (
-                exchange_id,
-                *list(current.get("merged_exchange_ids") or []),
-            ):
-                if alias and alias != str(prior.get("exchange_id") or "") and alias not in aliases:
-                    aliases.append(alias)
-            for key, value in current.items():
-                if key not in prior or prior.get(key) in (None, "", [], {}):
-                    prior[key] = value
-            if aliases:
-                prior["merged_exchange_ids"] = aliases
-            if exchange_id:
-                seen_ids.setdefault(exchange_id, duplicate_index)
-            if sequence_key is not None:
-                seen_sequences.setdefault(sequence_key, duplicate_index)
-            if any(fingerprint):
-                fingerprints.setdefault(fingerprint, []).append(duplicate_index)
-            continue
-
-        position = len(merged)
-        merged.append(current)
-        if exchange_id:
-            seen_ids[exchange_id] = position
-        if sequence_key is not None:
-            seen_sequences[sequence_key] = position
-        if any(fingerprint):
-            fingerprints.setdefault(fingerprint, []).append(position)
-
-    if merged and all(int(item.get("exchange_index") or 0) > 0 for item in merged):
-        merged.sort(key=lambda item: int(item.get("exchange_index") or 0))
-    elif merged and all(
-        str(item.get("timestamp") or item.get("created_at") or "").strip()
-        for item in merged
-    ):
-        merged.sort(
-            key=lambda item: str(item.get("timestamp") or item.get("created_at") or "")
-        )
-
+    # Use one canonical merge algorithm for both checkpoint writes and
+    # JSON/SQLite reads. It reconciles sequence/ID upgrades and partial legacy
+    # rows without collapsing repeated, distinct exchanges.
+    merged = _merge_append_only_dialogue_archive(
+        legacy_exchanges,
+        sqlite_exchanges,
+    )
     dialogue["session_id"] = dialogue_id
     dialogue["transcript_archive"] = merged
     if orphaned:
@@ -571,6 +443,7 @@ def _attach_sqlite_dialogue_transcript(record: dict, session_id: str) -> dict:
     result["dialogue_state"] = dialogue
     result["_transcript_source"] = "legacy+sqlite"
     return result
+
 
 def _saved_dialogue_search_content(item: dict) -> list[str]:
     """Read searchable topic evidence from all exact-session dialogue stores."""

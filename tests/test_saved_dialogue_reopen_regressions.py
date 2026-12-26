@@ -961,3 +961,53 @@ def test_saved_scope_retrieval_finds_exchange_outside_live_window(monkeypatch):
     assert evidence
     assert any(item["exchange_id"] == f"{inner_id}:1" for item in evidence)
     assert all(item["source_session_id"] == outer_id for item in evidence)
+
+
+
+def test_json_sqlite_attach_reconciles_legacy_partial_exchange_identity(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    outer_id = "attach-outer-checkpoint"
+    inner_id = "attach-inner-dialogue"
+    timestamp = "2026-12-05T12:00:00"
+    legacy = {
+        "session_id": inner_id,
+        "timestamp": timestamp,
+        "user": "ناقشنا طبقة الحماية الشفافة.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+    }
+    sqlite_exchange = {
+        "session_id": inner_id,
+        "exchange_id": "attach-canonical-exchange",
+        "exchange_index": 1,
+        "timestamp": timestamp,
+        "user": "ناقشنا طبقة الحماية الشفافة.",
+        "assistant": "توقفنا عند اختيار الورنيش.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+    }
+    record = {
+        "session_id": outer_id,
+        "session_type": "dialogue",
+        "dialogue_state": {
+            "session_id": inner_id,
+            "transcript_archive": [legacy],
+        },
+    }
+    monkeypatch.setattr(
+        session_state,
+        "_load_sqlite_dialogue_exchanges",
+        lambda wanted: [sqlite_exchange] if wanted == inner_id else [],
+    )
+
+    attached = session_state._attach_sqlite_dialogue_transcript(record, outer_id)
+    transcript = attached["dialogue_state"]["transcript_archive"]
+
+    assert len(transcript) == 1
+    assert transcript[0]["exchange_id"] == "attach-canonical-exchange"
+    assert transcript[0]["exchange_index"] == 1
+    assert transcript[0]["target"] == "النحت البارز"
