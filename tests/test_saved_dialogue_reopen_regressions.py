@@ -630,3 +630,84 @@ def test_topic_search_keeps_reopen_intent_pending_until_user_selects(monkeypatch
     assert memory.state.pending_clarification["kind"] == "saved_session_choice"
     assert memory.state.pending_clarification["on_selection"] == "reopen"
     assert memory.state.pending_clarification["candidates"][0]["session_id"] == saved_id
+
+
+
+def test_misspelled_saved_session_questions_are_control_not_semantic_topics():
+    from lab_v4_dev.memory.session_state import (
+        _dialogue_exchange_insights,
+        _dialogue_exchange_subject,
+        _is_dialogue_control_text,
+    )
+
+    misspelled_summary_question = "ماعي اهم المخغور التي تناولناها في الحلسة 70"
+    misspelled_topic_question = "ملذا ناقشنا في الجلسة رقم 70"
+
+    assert _is_dialogue_control_text(misspelled_summary_question)
+    assert _is_dialogue_control_text(misspelled_topic_question)
+    for question in (misspelled_summary_question, misspelled_topic_question):
+        exchange = {"user": question, "assistant": "هذا رد استرجاع.", "target": ""}
+        assert _dialogue_exchange_subject(exchange) == ""
+        assert _dialogue_exchange_insights(exchange) == []
+
+
+def test_restore_filters_control_turns_from_live_history_but_preserves_archive():
+    session_id = "dialogue-control-filter-70"
+    substantive = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:9",
+        "exchange_index": 9,
+        "user": "انا استعمل الصباغة المائية وأضع طبقة نهائية للوقاية.",
+        "assistant": "توقفنا عند اختيار طبقة الحماية الشفافة.",
+        "target": "النحت البارز",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "personal_chat",
+    }
+    control_one = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:15",
+        "exchange_index": 15,
+        "user": "ماعي اهم المخغور التي تناولناها في الحلسة 70",
+        "assistant": "هذا رد تقرير قديم.",
+        "target": "",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "session_restore",
+    }
+    control_two = {
+        "session_id": session_id,
+        "exchange_id": f"{session_id}:16",
+        "exchange_index": 16,
+        "user": "ملذا ناقشنا في الجلسة رقم 70",
+        "assistant": "هذا رد استرجاع آخر.",
+        "target": "",
+        "context_kind": "dialogue",
+        "conversation_domain": "general",
+        "intent": "session_restore",
+    }
+    history = []
+    for exchange in (substantive, control_one, control_two):
+        history.extend([
+            {"role": "user", "content": exchange["user"], "session_id": session_id},
+            {"role": "assistant", "content": exchange["assistant"], "session_id": session_id},
+        ])
+    memory = DialogueMemory(ContextStore())
+
+    assert memory.restore_snapshot({
+        "session_id": session_id,
+        "last_topic": "مرحبا",
+        "transcript_archive": [substantive, control_one, control_two],
+        "exchange_archive": [substantive, control_one, control_two],
+        "exchange_sequence": 16,
+        "history": history,
+    })
+
+    snapshot = memory.snapshot()
+    assert snapshot["session_id"] == session_id
+    assert snapshot["last_topic"] == "النحت البارز"
+    assert snapshot["active_restored_topic"] == "النحت البارز"
+    assert len(snapshot["exchange_archive"]) == 3
+    assert len(snapshot["history"]) == 2
+    assert snapshot["history"][0]["content"] == substantive["user"]
+    assert snapshot["history"][1]["content"] == substantive["assistant"]

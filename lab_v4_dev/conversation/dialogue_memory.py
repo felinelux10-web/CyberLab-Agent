@@ -171,8 +171,37 @@ class DialogueMemory:
                 )
             except (TypeError, ValueError, OverflowError):
                 continue
-        for turn in (snapshot.get("history") or [])[-8:]:
-            if not isinstance(turn, dict) or not turn.get("role"):
+        try:
+            from lab_v4_dev.memory.session_state import (
+                _dialogue_exchange_subject,
+                _is_dialogue_control_exchange,
+                _is_dialogue_control_text,
+            )
+        except Exception:
+            _dialogue_exchange_subject = None
+            _is_dialogue_control_exchange = None
+            _is_dialogue_control_text = lambda _value: False
+
+        history_source = [
+            item for item in (snapshot.get("history") or [])
+            if isinstance(item, dict)
+        ]
+        filtered_history = []
+        skip_control_assistant = False
+        for turn in history_source:
+            role = str(turn.get("role") or "").casefold()
+            content = turn.get("content", "")
+            if role == "user":
+                skip_control_assistant = bool(_is_dialogue_control_text(content))
+                if skip_control_assistant:
+                    continue
+            elif role == "assistant" and skip_control_assistant:
+                skip_control_assistant = False
+                continue
+            filtered_history.append(turn)
+
+        for turn in filtered_history[-8:]:
+            if not turn.get("role"):
                 continue
             # A turn without an explicit session ID cannot safely be attributed
             # to this session, even when it came from an older checkpoint.
@@ -191,6 +220,54 @@ class DialogueMemory:
                 context_kind=turn.get("context_kind", "unknown"),
                 session_id=turn.get("session_id") or restored.session_id,
             )
+
+        # Re-derive response/topic anchors from substantive archived exchanges.
+        # Control questions remain in the transcript but cannot become context.
+        if _dialogue_exchange_subject is not None:
+            source_data = {"dialogue_state": snapshot}
+            try:
+                from lab_v4_dev.memory.session_state import _dialogue_exchanges
+                substantive = [
+                    item for item in _dialogue_exchanges(source_data)
+                    if not _is_dialogue_control_exchange(item)
+                ]
+            except Exception:
+                substantive = []
+            latest_topic = next(
+                (
+                    _dialogue_exchange_subject(item)
+                    for item in reversed(substantive)
+                    if _dialogue_exchange_subject(item)
+                ),
+                "",
+            )
+            if latest_topic:
+                restored.last_topic = latest_topic
+                restored.pending_topic = None
+            if substantive:
+                first_response = next(
+                    (
+                        str(item.get("assistant") or "").strip()
+                        for item in substantive
+                        if str(item.get("assistant") or "").strip()
+                    ),
+                    "",
+                )
+                last_response = next(
+                    (
+                        str(item.get("assistant") or "").strip()
+                        for item in reversed(substantive)
+                        if str(item.get("assistant") or "").strip()
+                    ),
+                    "",
+                )
+                if first_response:
+                    restored.first_assistant_response = first_response
+                if last_response:
+                    restored.last_assistant_response = last_response
+        if _is_dialogue_control_text(restored.last_topic):
+            restored.last_topic = ""
+
         # Older snapshots may not carry durable response anchors. Derive them
         # from the full append-only transcript when present; never mistake the
         # first item in the last-eight turn window for the session's first reply.

@@ -2710,6 +2710,34 @@ def _is_dialogue_control_text(value: object) -> bool:
     text = " ".join(text.split())
     if not text:
         return True
+    tokens = text.split()
+    if tokens:
+        from difflib import SequenceMatcher
+
+        def near_token(token, candidates, threshold=0.72):
+            return any(
+                token == candidate
+                or (
+                    len(token) >= 3
+                    and len(candidate) >= 3
+                    and SequenceMatcher(None, token, candidate).ratio() >= threshold
+                )
+                for candidate in candidates
+            )
+
+        session_reference = any(
+            near_token(token, (
+                "الجلسة", "جلسة", "الجلسات", "جلسات",
+                "الحوار", "حوار", "المحادثة", "محادثة",
+            ))
+            for token in tokens
+        )
+        question_start = near_token(tokens[0], (
+            "ماذا", "ماهي", "هل", "كيف", "اين", "كم",
+            "اذكر", "حدد", "لخص", "استرجع", "اعرض",
+        ))
+        if session_reference and question_start:
+            return True
     if text in {
         "مرحبا", "اهلا", "اهلا وسهلا", "السلام عليكم", "صباح الخير",
         "مساء الخير", "كيفك ايها الوكيل", "كيف حالك", "كيف الحال",
@@ -2747,6 +2775,9 @@ def _is_dialogue_control_text(value: object) -> bool:
         "ماذا كنا نقول", "ماذا قلنا في الجلسة", "ما كنا نقول",
         "ماذا ناقشنا في الجلسة", "اين توقف الحوار", "اين توقفنا في الجلسة",
         "اكمل الحديث من اخر نقطة", "اكمل الحديث من اخر ما توقفنا",
+        "اكمل من اخر نقطة", "اكمل من اخر ما توقفنا",
+        "نكمل نقاشنا من اخر نقطة", "نكمل النقاش من اخر نقطة",
+        "نواصل النقاش من اخر نقطة", "استكمل النقاش من اخر نقطة",
         "ما الادوات التي ذكرتها", "ما الالوان التي ذكرتها",
         "كم سماكة الجبس", "ما الذي ذكرته في الجلسة",
     )):
