@@ -1189,8 +1189,18 @@ def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting
         explicit_saved_session=True,
         checkpoint_session_id=checkpoint_id,
     )
+    saved_owner_calls = []
+    def saved_owner_handle(_text, **kwargs):
+        saved_owner_calls.append(kwargs)
+        return {
+            "status": "success",
+            "source": "saved_dialogue_owner_after_live_turn",
+            "text": "محاور الجلسة الأصلية.",
+            "executed": False,
+        }
+
     manager = ConversationManager(
-        SimpleNamespace(context=ContextStore()),
+        SimpleNamespace(context=ContextStore(), handle=saved_owner_handle),
         memory,
     )
     continued = []
@@ -1235,6 +1245,14 @@ def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting
     assert style_result["status"] == "success"
     assert style_result["route_decision"].route == "L-LIVE"
     assert style_result["semantic_request"]["context_transition"] == "continue"
+
+    history_result = manager.process("ماهي اهم المحاور التي ناقشناها في الجلسة")
+    assert history_result["status"] == "success"
+    assert saved_owner_calls
+    history_selector = saved_owner_calls[-1]["parsed"]["session_selector"]
+    assert history_selector["session_id"] == checkpoint_id
+    assert history_selector["output_kind"] == "topic_summary"
+    assert saved_owner_calls[-1]["route_decision"].route == "L-SESSION"
 
 
 def test_reopen_and_reanchor_control_turns_do_not_pollute_saved_dialogue_report():
