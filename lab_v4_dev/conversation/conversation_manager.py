@@ -2203,13 +2203,19 @@ class ConversationManager:
                     transition=ContextTransition.NEW_INDEPENDENT,
                 )
                 continuation["route_decision"] = decision
-                # The saved transcript authorized this one continuation, but
-                # subsequent ordinary dialogue/style turns belong to the
-                # reopened live branch. Keep the durable restored-session
-                # identity in DialogueMemory; do not retain a report lock.
-                self.context_lock = ContextLock()
-                self.active_report_session_id = None
-                self.active_report_topic_filter = None
+                if restored_checkpoint_id:
+                    # The saved transcript authorized this one continuation,
+                    # but subsequent ordinary dialogue/style turns belong to
+                    # the reopened live branch. Keep its durable identity in
+                    # DialogueMemory, not in the read-only report lock.
+                    self.context_lock = ContextLock()
+                    self.active_report_session_id = None
+                    self.active_report_topic_filter = None
+                else:
+                    # A report-only continuation retains its existing saved
+                    # report owner; it did not activate a live dialogue branch.
+                    self.context_lock = decision.context_lock
+                    self.active_report_session_id = selected_saved_session_id
                 return continuation
 
         if selected_saved_session_id:
