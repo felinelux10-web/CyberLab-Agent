@@ -1881,55 +1881,103 @@ class ConversationManager:
         if active_report_id:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
-            # A new explicit saved-session selector takes precedence over the
-            # current report lock. Factual detail questions stay with the
-            # canonical L-SESSION handler, which owns retrieval and synthesis.
-            if (
-                explicit_session_selector.get("kind") in {"none", "reference"}
-                and self._is_saved_dialogue_detail_question(user_input)
-            ):
-                active_report_followup = True
-                pending_saved_session_selection = {
-                    "report_mode": "recall",
-                    "output_kind": "summary",
-                }
             normalized_followup = normalize_text(user_input)
             same_session_reanchor = _matches_active_saved_session_reanchor(
                 user_input,
                 explicit_session_selector,
                 active_report_id,
             )
-            active_report_followup = bool(pending_saved_session_selection) or (
-                same_session_reanchor
-                or _matches_active_saved_report_followup(
-                    user_input, explicit_session_selector.get("kind")
-                )
+            continuation_markers = (
+                "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
+                "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
+                "نقطة التوقف", "استئناف الحوار",
+                "ارجع الى هذا الموضوع", "ارجع لهذا الموضوع",
+                "لا تخرج عن سياق", "نحن نناقش",
+                "نتحدث على الجلسة",
             )
-            active_report_continue = active_report_followup and (
-                same_session_reanchor
-                or any(
-                    marker in normalized_followup for marker in (
-                        "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
-                        "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
-                        "نقطة التوقف", "استئناف الحوار",
-                        "ارجع الى هذا الموضوع", "ارجع لهذا الموضوع",
-                        "لا تخرج عن سياق", "نحن نناقش",
-                        "نتحدث على الجلسة",
+            if restored_checkpoint_id:
+                # REOPEN has both a saved checkpoint identity and a live
+                # dialogue branch. Keep those owners distinct: transcript
+                # questions read the checkpoint; ordinary style/topic turns
+                # continue on the restored live branch.
+                restored_history_followup = (
+                    (
+                        _is_saved_dialogue_history_followup(user_input)
+                        or self._is_saved_dialogue_detail_question(user_input)
+                    )
+                    and _matches_active_saved_report_followup(
+                        user_input, explicit_session_selector.get("kind")
                     )
                 )
-            )
-            if active_report_followup:
-                selected_saved_session_id = active_report_id
-            elif not active_report_followup:
-                # Any request that is not an authorized follow-up releases the
-                # previous report owner. This includes a new collection search,
-                # count, list, or explicit selection; none may inherit the old
-                # session merely because the previous report lock is still active.
-                self.active_report_session_id = None
-                self.active_report_topic_filter = None
-                if self.context_lock.reason == "saved_session_selection":
+                active_report_continue = bool(
+                    same_session_reanchor
+                    or (
+                        _matches_active_saved_report_followup(
+                            user_input, explicit_session_selector.get("kind")
+                        )
+                        and any(marker in normalized_followup for marker in continuation_markers)
+                    )
+                )
+                if active_report_continue:
+                    active_report_followup = True
+                    selected_saved_session_id = active_report_id
+                elif restored_history_followup:
+                    active_report_followup = True
+                    selected_saved_session_id = active_report_id
+                    if self._is_saved_dialogue_detail_question(user_input):
+                        pending_saved_session_selection = {
+                            "report_mode": "recall",
+                            "output_kind": "summary",
+                        }
+                    elif any(marker in normalized_followup for marker in (
+                        "محاور", "المحاور", "المحور", "الموضوعات",
+                        "اهم المحاور", "اهم الموضوعات",
+                    )):
+                        pending_saved_session_selection = {
+                            "report_mode": "topic_summary",
+                            "output_kind": "topic_summary",
+                        }
+                    else:
+                        pending_saved_session_selection = {
+                            "report_mode": "summary",
+                            "output_kind": "summary",
+                        }
+                else:
+                    # Style requests and ordinary topical follow-ups are live
+                    # dialogue, not another saved-report request.
                     self.context_lock = ContextLock()
-        elif restored_checkpoint_id and restored_context_owner_matches:
+                    self.active_report_session_id = None
+                    self.active_report_topic_filter = None
+                    active_report_id = ""
+            else:
+                # Without an activated dialogue branch, preserve the original
+                # read-only saved-report follow-up behavior.
+                if (
+                    explicit_session_selector.get("kind") in {"none", "reference"}
+                    and self._is_saved_dialogue_detail_question(user_input)
+                ):
+                    active_report_followup = True
+                    pending_saved_session_selection = {
+                        "report_mode": "recall",
+                        "output_kind": "summary",
+                    }
+                active_report_followup = bool(pending_saved_session_selection) or (
+                    same_session_reanchor
+                    or _matches_active_saved_report_followup(
+                        user_input, explicit_session_selector.get("kind")
+                    )
+                )
+                active_report_continue = active_report_followup and any(
+                    marker in normalized_followup for marker in continuation_markers
+                )
+                if active_report_followup:
+                    selected_saved_session_id = active_report_id
+                else:
+                    self.active_report_session_id = None
+                    self.active_report_topic_filter = None
+                    if self.context_lock.reason == "saved_session_selection":
+                        self.context_lock = ContextLock()
+        if not active_report_id and restored_checkpoint_id and restored_context_owner_matches:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
             same_session_reanchor = _matches_active_saved_session_reanchor(
