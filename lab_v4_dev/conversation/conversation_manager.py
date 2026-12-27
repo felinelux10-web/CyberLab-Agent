@@ -126,6 +126,21 @@ def _matches_active_saved_report_followup(text: str, selector_kind: str) -> bool
     )
 
 
+def _is_saved_dialogue_history_followup(text: str) -> bool:
+    """Identify questions about the saved dialogue itself, not ordinary topic/style follow-ups."""
+    normalized = normalize_text(text)
+    return any(marker in normalized for marker in (
+        "المحاور", "محاور", "المحور", "اهم المحاور",
+        "ماذا ناقشنا", "ما ناقشنا", "ناقشناها",
+        "ماذا كنا نقول", "ما كنا نقول", "ماذا قلنا", "ما قلنا",
+        "ما اخر ما قلته", "اخر ما قلته", "اخر ما قلت لك",
+        "اهم النقاط", "النقاط الرئيسية", "نقطة التوقف",
+        "اين توقفنا", "اخر نقطة توقفنا",
+        "ملخص الجلسة", "محتوى الجلسة", "مضمون الجلسة",
+        "ملخص الحوار", "ذلك الحوار", "هذا الحوار", "الحوار السابق",
+    ))
+
+
 def _matches_active_saved_session_reanchor(
     text: str,
     selector: dict,
@@ -205,15 +220,24 @@ class ConversationManager:
         except Exception:
             return None
 
-    def _active_saved_session_owner_id(self) -> str:
-        """Resolve the saved dialogue that owns follow-ups after an explicit reopen."""
+    def _active_saved_report_owner_id(self) -> str:
+        """Resolve only the saved-report lock; restored dialogue is a separate owner."""
         if self.context_lock.active:
             if self.context_lock.reason == "saved_session_selection":
                 return str(self.context_lock.session_id or "").strip()
             return ""
+        return str(self.active_report_session_id or "").strip()
+
+    def _active_restored_checkpoint_id(self) -> str:
+        """Return the outer saved-record identity for the active restored dialogue."""
         restored = self._active_restored_session()
-        restored_id = str((restored or {}).get("session_id") or "").strip()
-        return restored_id or str(self.active_report_session_id or "").strip()
+        if not restored:
+            return ""
+        state = getattr(self.dialogue_memory, "state", None)
+        checkpoint_id = str(
+            getattr(state, "active_restored_checkpoint_id", "") or ""
+        ).strip()
+        return checkpoint_id or str(restored.get("session_id") or "").strip()
 
     def finalize_route(
         self,
@@ -1814,10 +1838,11 @@ class ConversationManager:
         active_report_continue = False
         # ContextLock is the durable owner contract for saved-report follow-ups;
         # the legacy scalar remains a compatibility mirror, not the authority.
-        # A restored dialogue is also an active saved-session owner. It must
-        # survive the first continuation turn so unnumbered follow-up questions
-        # remain scoped to the original transcript rather than the live branch.
-        active_report_id = self._active_saved_session_owner_id()
+        # Read-only report ownership and reopened conversational ownership
+        # are distinct: style/continuation requests after REOPEN remain L-LIVE,
+        # while questions about the transcript itself are served from its archive.
+        active_report_id = self._active_saved_report_owner_id()
+        restored_checkpoint_id = self._active_restored_checkpoint_id()
         if active_report_id:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
@@ -1863,6 +1888,23 @@ class ConversationManager:
                 self.active_report_topic_filter = None
                 if self.context_lock.reason == "saved_session_selection":
                     self.context_lock = ContextLock()
+        elif restored_checkpoint_id:
+            from lab_v4_dev.memory.session_state import session_route_contract
+            explicit_session_selector = session_route_contract(user_input)
+            same_session_reanchor = _matches_active_saved_session_reanchor(
+                user_input,
+                explicit_session_selector,
+                restored_checkpoint_id,
+            )
+            restored_history_followup = (
+                _is_saved_dialogue_history_followup(user_input)
+                and _matches_active_saved_report_followup(
+                    user_input, explicit_session_selector.get("kind")
+                )
+            )
+            if same_session_reanchor or restored_history_followup:
+                active_report_followup = True
+                selected_saved_session_id = restored_checkpoint_id
 
         # Resolve saved-session ambiguity before NLU sees this turn.
         if self.dialogue_memory:
