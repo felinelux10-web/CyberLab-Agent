@@ -1350,6 +1350,15 @@ def test_reopen_and_reanchor_control_turns_do_not_pollute_saved_dialogue_report(
             "last_topic": "النحت البارز",
             "transcript_archive": transcript,
             "exchange_archive": transcript,
+            "failed_exchange_archive": [
+                {
+                    "session_id": session_id,
+                    "user": correction_request,
+                    "assistant": "تعذر استرجاع الجلسة في هذه المحاولة.",
+                    "response_failed": True,
+                    "response_status": "error",
+                }
+            ],
         },
     }
 
@@ -1359,3 +1368,4 @@ def test_reopen_and_reanchor_control_turns_do_not_pollute_saved_dialogue_report(
     assert reopen_request not in report
     assert correction_request not in report
     assert repeated_open_request not in report
+    assert "مسائل لم تكتمل معالجتها" not in report
