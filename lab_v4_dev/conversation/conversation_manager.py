@@ -172,7 +172,7 @@ def _matches_active_saved_session_reanchor(
         # using a restore verb, so the general selector intentionally returns
         # none. Resolve only an explicit number/ID in this guarded correction.
         number_match = re.search(
-            r"(?:الجلسة|جلسة|الجلسه|جلسه)\\s*(?:رقم\\s*)?(\\d+)\\b",
+            r"(?:الجلسة|جلسة|الجلسه|جلسه)\s*(?:رقم\s*)?(\d+)\b",
             normalized,
         )
         if number_match:
@@ -180,7 +180,7 @@ def _matches_active_saved_session_reanchor(
             selected_number = number_match.group(1)
         else:
             id_match = re.search(
-                r"(?:معرف|معرّف|id)\\s*[:#]?\\s*([A-Za-z0-9][A-Za-z0-9_.-]{5,})",
+                r"(?:معرف|معرّف|id)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9_.-]{5,})",
                 str(text or ""),
                 flags=re.IGNORECASE,
             )
