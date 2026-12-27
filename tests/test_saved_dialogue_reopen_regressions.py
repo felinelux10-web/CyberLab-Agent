@@ -1011,3 +1011,55 @@ def test_json_sqlite_attach_reconciles_legacy_partial_exchange_identity(monkeypa
     assert transcript[0]["exchange_id"] == "attach-canonical-exchange"
     assert transcript[0]["exchange_index"] == 1
     assert transcript[0]["target"] == "النحت البارز"
+
+
+def test_reopened_dialogue_remains_owner_of_unqualified_followups(monkeypatch):
+    from types import SimpleNamespace
+    from lab_v4_dev.conversation.conversation_manager import (
+        ConversationManager,
+        _matches_active_saved_report_followup,
+        _matches_active_saved_session_reanchor,
+    )
+    from lab_v4_dev.core.contracts import ContextLock
+    from lab_v4_dev.memory import session_state
+
+    dialogue_id = "restored-dialogue-inner-70"
+    checkpoint_id = "restored-dialogue-outer-70"
+    manager = ConversationManager.__new__(ConversationManager)
+    manager.dialogue_memory = SimpleNamespace(
+        active_restored_session=lambda: {
+            "session_id": dialogue_id,
+            "topic": "النحت البارز",
+        }
+    )
+    manager.context_lock = ContextLock()
+    manager.active_report_session_id = None
+
+    assert manager._active_saved_session_owner_id() == dialogue_id
+    assert _matches_active_saved_report_followup(
+        "ماهي اهم المحاور التي ناقشناها في الجلسة",
+        "none",
+    )
+
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_number",
+        lambda number: {
+            "session_id": checkpoint_id,
+            "dialogue_state": {"session_id": dialogue_id},
+        } if number == 70 else {},
+    )
+    correction = (
+        "ليس الحوار الحالي، نحن نناقش الجلسة رقم 70 فقط؛ "
+        "لا تخرج عن سياق هذا الموضوع وارجع إليه"
+    )
+    assert _matches_active_saved_session_reanchor(
+        correction,
+        {"kind": "number", "number": 70},
+        dialogue_id,
+    )
+    assert not _matches_active_saved_session_reanchor(
+        correction,
+        {"kind": "number", "number": 71},
+        dialogue_id,
+    )
