@@ -1870,11 +1870,17 @@ class ConversationManager:
                     user_input, explicit_session_selector.get("kind")
                 )
             )
-            active_report_continue = active_report_followup and any(
-                marker in normalized_followup for marker in (
-                    "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
-                    "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
-                    "نقطة التوقف", "استئناف الحوار",
+            active_report_continue = active_report_followup and (
+                same_session_reanchor
+                or any(
+                    marker in normalized_followup for marker in (
+                        "اكمل", "استكمل", "تابع", "واصل", "من نفس النقطة",
+                        "اخر نقطة", "آخر نقطة", "اين توقفنا", "أين توقفنا",
+                        "نقطة التوقف", "استئناف الحوار",
+                        "ارجع الى هذا الموضوع", "ارجع لهذا الموضوع",
+                        "لا تخرج عن سياق", "نحن نناقش",
+                        "نتحدث على الجلسة",
+                    )
                 )
             )
             if active_report_followup:
@@ -1897,14 +1903,45 @@ class ConversationManager:
                 restored_checkpoint_id,
             )
             restored_history_followup = (
-                _is_saved_dialogue_history_followup(user_input)
+                (
+                    _is_saved_dialogue_history_followup(user_input)
+                    or self._is_saved_dialogue_detail_question(user_input)
+                )
                 and _matches_active_saved_report_followup(
                     user_input, explicit_session_selector.get("kind")
                 )
             )
-            if same_session_reanchor or restored_history_followup:
+            if same_session_reanchor:
+                # A correction that explicitly points back to this same saved
+                # session is a continuation request, not a request to print its
+                # report again. Reopen the original dialogue branch.
+                active_report_followup = True
+                active_report_continue = True
+                selected_saved_session_id = restored_checkpoint_id
+            elif restored_history_followup:
+                # Questions about what was said remain read-only and are
+                # answered from the original saved transcript.
                 active_report_followup = True
                 selected_saved_session_id = restored_checkpoint_id
+                normalized_history_query = normalize_text(user_input)
+                if self._is_saved_dialogue_detail_question(user_input):
+                    pending_saved_session_selection = {
+                        "report_mode": "recall",
+                        "output_kind": "summary",
+                    }
+                elif any(marker in normalized_history_query for marker in (
+                    "محاور", "المحاور", "المحور", "الموضوعات",
+                    "اهم المحاور", "اهم الموضوعات",
+                )):
+                    pending_saved_session_selection = {
+                        "report_mode": "topic_summary",
+                        "output_kind": "topic_summary",
+                    }
+                else:
+                    pending_saved_session_selection = {
+                        "report_mode": "summary",
+                        "output_kind": "summary",
+                    }
 
         # Resolve saved-session ambiguity before NLU sees this turn.
         if self.dialogue_memory:
