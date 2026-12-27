@@ -1138,7 +1138,78 @@ def test_reopened_dialogue_history_question_routes_to_original_checkpoint(monkey
     selector = parsed["session_selector"]
     assert selector["kind"] == "id"
     assert selector["session_id"] == checkpoint_id
+    assert selector["report_mode"] == "topic_summary"
+    assert selector["output_kind"] == "topic_summary"
     assert calls[-1]["route_decision"].route == "L-SESSION"
+    assert calls[-1]["route_decision"].output_kind == "topic_summary"
     assert calls[-1]["route_decision"].evidence_scope == "saved_session"
     assert result["source"] == "test_saved_session_owner"
+    assert memory.active_restored_session()["session_id"] == dialogue_id
+
+
+def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting_report(monkeypatch):
+    from lab_v4_dev.memory import session_state
+
+    dialogue_id = "reanchor-dialogue-inner-70"
+    checkpoint_id = "reanchor-dialogue-checkpoint-70"
+    record = {
+        "session_id": checkpoint_id,
+        "dialogue_state": {"session_id": dialogue_id},
+    }
+    monkeypatch.setattr(
+        session_state,
+        "get_session_by_number",
+        lambda number: record if number == 70 else {},
+    )
+
+    memory = DialogueMemory(ContextStore())
+    assert memory.restore_snapshot(
+        {
+            "session_id": dialogue_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": [
+                {
+                    "session_id": dialogue_id,
+                    "exchange_index": 1,
+                    "user": "ناقشنا تشكيل الجبس.",
+                    "assistant": "توقفنا عند طبقة الحماية النهائية.",
+                    "target": "النحت البارز",
+                    "intent": "personal_chat",
+                    "context_kind": "dialogue",
+                    "conversation_domain": "general",
+                }
+            ],
+            "history": [],
+        },
+        explicit_saved_session=True,
+        checkpoint_session_id=checkpoint_id,
+    )
+    manager = ConversationManager(
+        SimpleNamespace(context=ContextStore()),
+        memory,
+    )
+    continued = []
+    manager._continue_saved_dialogue = (
+        lambda text, session_id: continued.append((text, session_id)) or {
+            "status": "success",
+            "source": "saved_dialogue_continuation",
+            "text": "نواصل من طبقة الحماية النهائية.",
+            "executed": False,
+        }
+    )
+
+    result = manager.process(
+        "ليس الحوار الحالي؛ نحن نناقش الجلسة رقم 70 فقط، "
+        "لا تخرج عن سياق هذا الموضوع وارجع إليه"
+    )
+
+    assert result["status"] == "success"
+    assert continued == [(
+        "ليس الحوار الحالي؛ نحن نناقش الجلسة رقم 70 فقط، "
+        "لا تخرج عن سياق هذا الموضوع وارجع إليه",
+        checkpoint_id,
+    )]
+    assert result["source"] == "saved_dialogue_continuation"
+    assert result["route_decision"].route == "L-SESSION"
+    assert result["route_decision"].output_kind == "continue_topic"
     assert memory.active_restored_session()["session_id"] == dialogue_id
