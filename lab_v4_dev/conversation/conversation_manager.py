@@ -1888,7 +1888,7 @@ class ConversationManager:
                 self.active_report_topic_filter = None
                 if self.context_lock.reason == "saved_session_selection":
                     self.context_lock = ContextLock()
-        elif restored_checkpoint_id:
+        elif restored_checkpoint_id and not self.context_lock.active:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
             same_session_reanchor = _matches_active_saved_session_reanchor(
