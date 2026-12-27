@@ -1213,6 +1213,23 @@ def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting
     assert result["route_decision"].route == "L-SESSION"
     assert result["route_decision"].output_kind == "continue_topic"
     assert memory.active_restored_session()["session_id"] == dialogue_id
+    assert not manager.context_lock.active
+    assert manager.active_report_session_id is None
+
+    import lab_v4_dev.conversation.conversation_manager as manager_module
+    monkeypatch.setattr(
+        manager_module,
+        "gateway_ask",
+        lambda prompt, **kwargs: {
+            "status": "success",
+            "text": "نواصل باختصار من طبقة الحماية النهائية.",
+            "provider_used": "test",
+        },
+    )
+    style_result = manager.process("اختصر أكثر")
+    assert style_result["status"] == "success"
+    assert style_result["route_decision"].route == "L-LIVE"
+    assert style_result["semantic_request"]["context_transition"] == "continue"
 
 
 def test_reopen_and_reanchor_control_turns_do_not_pollute_saved_dialogue_report():
