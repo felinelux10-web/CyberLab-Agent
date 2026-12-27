@@ -1020,6 +1020,7 @@ def test_reopened_dialogue_remains_owner_of_unqualified_followups(monkeypatch):
         _matches_active_saved_report_followup,
         _matches_active_saved_session_reanchor,
     )
+    from lab_v4_dev.core.contracts import ContextLock
     from lab_v4_dev.memory import session_state
 
     dialogue_id = "restored-dialogue-inner-70"
