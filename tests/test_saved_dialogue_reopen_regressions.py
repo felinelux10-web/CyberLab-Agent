@@ -1064,6 +1064,11 @@ def test_reopened_dialogue_remains_owner_of_unqualified_followups(monkeypatch):
         {"kind": "number", "number": 70},
         dialogue_id,
     )
+    assert _matches_active_saved_session_reanchor(
+        correction,
+        {"kind": "none"},
+        checkpoint_id,
+    )
     assert not _matches_active_saved_session_reanchor(
         correction,
         {"kind": "number", "number": 71},
