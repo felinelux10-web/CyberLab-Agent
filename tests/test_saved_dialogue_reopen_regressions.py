@@ -1213,3 +1213,88 @@ def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting
     assert result["route_decision"].route == "L-SESSION"
     assert result["route_decision"].output_kind == "continue_topic"
     assert memory.active_restored_session()["session_id"] == dialogue_id
+
+
+def test_reopen_and_reanchor_control_turns_do_not_pollute_saved_dialogue_report():
+    from lab_v4_dev.memory.session_state import (
+        _is_dialogue_control_text,
+        build_session_restore_summary,
+    )
+
+    session_id = "dialogue-control-filter-70"
+    reopen_request = (
+        "سنكمل نقاشنا في الجلسة رقم 70 من اخر نقطة توقفنا فيها"
+    )
+    correction_request = (
+        "ليس الحوار الحالي نحن نناقش الجلسة رقم 70 فقط "
+        "لا تخرج عن سياق هذا الموضوع الان ارجع الى هذا الموضوع"
+    )
+    repeated_open_request = (
+        "انا قلت افتح الجلسة رقم 70 ونكمل نقاشنا في الجلسة رقم 70 "
+        "من اخر نقطة توقفنا فيها"
+    )
+
+    assert _is_dialogue_control_text(reopen_request)
+    assert _is_dialogue_control_text(correction_request)
+    assert _is_dialogue_control_text(repeated_open_request)
+
+    transcript = [
+        {
+            "session_id": session_id,
+            "exchange_index": 1,
+            "user": "أشرح لك أنني أصب الجبس في إطار خشبي ثم أشكل سطح اللوحة.",
+            "assistant": "يمكن تشكيل الجبس بأدوات منزلية بسيطة مثل السكين والملعقة.",
+            "target": "النحت البارز",
+            "intent": "personal_chat",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+        {
+            "session_id": session_id,
+            "exchange_index": 2,
+            "user": reopen_request,
+            "assistant": "تم تحميل السياق المحفوظ بنجاح.",
+            "target": "النحت البارز",
+            "intent": "session_restore",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+        {
+            "session_id": session_id,
+            "exchange_index": 3,
+            "user": correction_request,
+            "assistant": "أعتذر، سأعود إلى الجلسة المحددة.",
+            "target": "النحت البارز",
+            "intent": "session_restore",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+        {
+            "session_id": session_id,
+            "exchange_index": 4,
+            "user": repeated_open_request,
+            "assistant": "تم استرجاع الجلسة.",
+            "target": "النحت البارز",
+            "intent": "session_restore",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+    ]
+    record = {
+        "session_id": session_id,
+        "session_type": "dialogue",
+        "title": "الفن التشكيلي والنحت البارز",
+        "dialogue_state": {
+            "session_id": session_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": transcript,
+            "exchange_archive": transcript,
+        },
+    }
+
+    report = build_session_restore_summary(record, report_mode="full")
+
+    assert "تشكيل الجبس" in report or "أدوات منزلية بسيطة" in report
+    assert reopen_request not in report
+    assert correction_request not in report
+    assert repeated_open_request not in report
