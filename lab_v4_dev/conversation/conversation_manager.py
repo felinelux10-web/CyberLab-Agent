@@ -165,12 +165,34 @@ def _matches_active_saved_session_reanchor(
 
     selector = selector if isinstance(selector, dict) else {}
     kind = str(selector.get("kind") or "").casefold()
+    selected_number = selector.get("number")
+    selected_id = selector.get("session_id")
+    if kind in {"", "none", "reference"}:
+        # Corrections often name the active session conversationally without
+        # using a restore verb, so the general selector intentionally returns
+        # none. Resolve only an explicit number/ID in this guarded correction.
+        number_match = re.search(
+            r"(?:الجلسة|جلسة|الجلسه|جلسه)\\s*(?:رقم\\s*)?(\\d+)\\b",
+            normalized,
+        )
+        if number_match:
+            kind = "number"
+            selected_number = number_match.group(1)
+        else:
+            id_match = re.search(
+                r"(?:معرف|معرّف|id)\\s*[:#]?\\s*([A-Za-z0-9][A-Za-z0-9_.-]{5,})",
+                str(text or ""),
+                flags=re.IGNORECASE,
+            )
+            if id_match:
+                kind = "id"
+                selected_id = id_match.group(1)
     try:
         from lab_v4_dev.memory.session_state import get_session_by_number, get_session_by_id
         if kind == "number":
-            record = get_session_by_number(int(selector.get("number") or 0))
+            record = get_session_by_number(int(selected_number or 0))
         elif kind == "id":
-            record = get_session_by_id(selector.get("session_id"))
+            record = get_session_by_id(selected_id)
         else:
             return False
     except (TypeError, ValueError, OverflowError):
