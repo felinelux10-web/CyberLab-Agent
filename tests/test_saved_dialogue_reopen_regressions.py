@@ -1133,7 +1133,13 @@ def test_reopened_dialogue_history_question_routes_to_original_checkpoint(monkey
         SimpleNamespace(context=ContextStore(), handle=handle),
         memory,
     )
-    manager.context_lock = ContextLock()
+    manager.context_lock = ContextLock(
+        active=True,
+        session_id=checkpoint_id,
+        output_kind="report",
+        reason="saved_session_selection",
+    )
+    manager.active_report_session_id = checkpoint_id
 
     result = manager.process("ماهي اهم المحاور التي ناقشناها في الجلسة")
 
@@ -1150,6 +1156,21 @@ def test_reopened_dialogue_history_question_routes_to_original_checkpoint(monkey
     assert calls[-1]["route_decision"].evidence_scope == "saved_session"
     assert result["source"] == "test_saved_session_owner"
     assert memory.active_restored_session()["session_id"] == dialogue_id
+
+    import lab_v4_dev.conversation.conversation_manager as manager_module
+    monkeypatch.setattr(
+        manager_module,
+        "gateway_ask",
+        lambda prompt, **kwargs: {
+            "status": "success",
+            "text": "نواصل باختصار من النقطة المحفوظة.",
+            "provider_used": "test",
+        },
+    )
+    style_result = manager.process("اختصر أكثر")
+    assert style_result["status"] == "success"
+    assert style_result["route_decision"].route == "L-LIVE"
+    assert style_result["semantic_request"]["context_transition"] == "continue"
 
 
 def test_same_session_correction_reopens_original_dialogue_instead_of_reprinting_report(monkeypatch):
