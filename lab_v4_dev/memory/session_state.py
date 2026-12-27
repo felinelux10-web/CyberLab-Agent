@@ -2101,16 +2101,6 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
                 if str(candidate.get("session_id") or "").strip() != session_id:
                     continue
                 candidate_exchange_id = str(candidate.get("exchange_id") or "").strip()
-                # Distinct explicit IDs represent distinct exchanges. The
-                # content/timestamp fallback is only for legacy rows where at
-                # least one writer did not persist a canonical exchange ID.
-                # Same-sequence regenerated IDs are reconciled above.
-                if (
-                    exchange_id
-                    and candidate_exchange_id
-                    and exchange_id != candidate_exchange_id
-                ):
-                    continue
                 if not compatible(candidate, item):
                     continue
                 candidate_user = normalized(candidate.get("user"))
@@ -2122,6 +2112,17 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
                     continue
                 candidate_time = timestamp(candidate)
                 if current_time is None or candidate_time is None:
+                    continue
+                # Equal instants with different explicit IDs are distinct
+                # exchanges (for example, a repeated identical user turn).
+                # A small timestamp skew is retained as the legacy JSON/SQLite
+                # writer-ID reconciliation signal when one sequence is absent.
+                if (
+                    exchange_id
+                    and candidate_exchange_id
+                    and exchange_id != candidate_exchange_id
+                    and current_time == candidate_time
+                ):
                     continue
                 try:
                     if abs((current_time - candidate_time).total_seconds()) <= 5:
