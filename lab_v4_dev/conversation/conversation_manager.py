@@ -100,9 +100,13 @@ def _matches_active_saved_report_followup(text: str, selector_kind: str) -> bool
         "بسط", "بشكل مبسط", "بطريقه مبسطه", "بطريقة مبسطة",
         "اشرح", "وضح", "ما علاقه", "ما علاقة", "كيف يرتبط",
         "ماذا عن", "تقرير", "تقريرا", "تقريرًا",
-        "الموضوعات", "موضوعات", "الافكار", "الأفكار",
+        "الموضوعات", "موضوعات", "المحاور", "محاور", "المحور",
+        "اهم المحاور", "الافكار", "الأفكار",
         "ماذا ناقشنا", "ما ناقشنا", "النتائج", "النقاط المتبقية",
         "النقاط", "اهم النقاط", "أهم النقاط",
+        "ليس الحوار الحالي", "لا تخرج عن سياق",
+        "ارجع الى هذا الموضوع", "ارجع لهذا الموضوع",
+        "نحن نناقش", "نتحدث على الجلسة",
         "ماذا كنا نقول", "ما كنا نقول", "ماذا قلنا",
         "ما اخر ما قلته", "اخر ما قلته", "اخر ما قلت لك",
         "ذلك الحوار", "هذا الحوار", "الحوار السابق", "ذلك النقاش",
@@ -120,6 +124,54 @@ def _matches_active_saved_report_followup(text: str, selector_kind: str) -> bool
             or references_report
         )
     )
+
+
+def _matches_active_saved_session_reanchor(
+    text: str,
+    selector: dict,
+    active_session_id: str,
+) -> bool:
+    """Accept an explicit correction only when it names the already active saved dialogue."""
+    normalized = normalize_text(text)
+    correction_markers = (
+        "ليس الحوار الحالي",
+        "لا تخرج عن سياق",
+        "ارجع الى هذا الموضوع",
+        "ارجع لهذا الموضوع",
+        "نحن نناقش",
+        "نتحدث على الجلسة",
+    )
+    if not any(marker in normalized for marker in correction_markers):
+        return False
+
+    wanted = str(active_session_id or "").strip()
+    if not wanted:
+        return False
+
+    selector = selector if isinstance(selector, dict) else {}
+    kind = str(selector.get("kind") or "").casefold()
+    try:
+        from lab_v4_dev.memory.session_state import get_session_by_number, get_session_by_id
+        if kind == "number":
+            record = get_session_by_number(int(selector.get("number") or 0))
+        elif kind == "id":
+            record = get_session_by_id(selector.get("session_id"))
+        else:
+            return False
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    if not isinstance(record, dict):
+        return False
+    dialogue = record.get("dialogue_state")
+    dialogue_id = (
+        str(dialogue.get("session_id") or "").strip()
+        if isinstance(dialogue, dict) else ""
+    )
+    return wanted in {
+        str(record.get("session_id") or "").strip(),
+        dialogue_id,
+    }
 
 
 class ConversationManager:
@@ -152,6 +204,16 @@ class ConversationManager:
             return value if isinstance(value, dict) else None
         except Exception:
             return None
+
+    def _active_saved_session_owner_id(self) -> str:
+        """Resolve the saved dialogue that owns follow-ups after an explicit reopen."""
+        if self.context_lock.active:
+            if self.context_lock.reason == "saved_session_selection":
+                return str(self.context_lock.session_id or "").strip()
+            return ""
+        restored = self._active_restored_session()
+        restored_id = str((restored or {}).get("session_id") or "").strip()
+        return restored_id or str(self.active_report_session_id or "").strip()
 
     def finalize_route(
         self,
@@ -1752,18 +1814,10 @@ class ConversationManager:
         active_report_continue = False
         # ContextLock is the durable owner contract for saved-report follow-ups;
         # the legacy scalar remains a compatibility mirror, not the authority.
-        locked_report_id = (
-            str(self.context_lock.session_id or "").strip()
-            if self.context_lock.active
-            and self.context_lock.reason == "saved_session_selection"
-            else ""
-        )
-        # An active ContextLock is authoritative. Preserve the scalar only
-        # for legacy callers that set the report owner before creating a lock;
-        # never let it override a different active context owner.
-        active_report_id = str(locked_report_id or "").strip()
-        if not active_report_id and not self.context_lock.active:
-            active_report_id = str(self.active_report_session_id or "").strip()
+        # A restored dialogue is also an active saved-session owner. It must
+        # survive the first continuation turn so unnumbered follow-up questions
+        # remain scoped to the original transcript rather than the live branch.
+        active_report_id = self._active_saved_session_owner_id()
         if active_report_id:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
@@ -1780,8 +1834,14 @@ class ConversationManager:
                     "output_kind": "summary",
                 }
             normalized_followup = normalize_text(user_input)
+            same_session_reanchor = _matches_active_saved_session_reanchor(
+                user_input,
+                explicit_session_selector,
+                active_report_id,
+            )
             active_report_followup = bool(pending_saved_session_selection) or (
-                _matches_active_saved_report_followup(
+                same_session_reanchor
+                or _matches_active_saved_report_followup(
                     user_input, explicit_session_selector.get("kind")
                 )
             )
