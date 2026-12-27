@@ -2100,6 +2100,17 @@ def _merge_append_only_dialogue_archive(existing: list, current: list) -> list:
             for position, candidate in enumerate(merged):
                 if str(candidate.get("session_id") or "").strip() != session_id:
                     continue
+                candidate_exchange_id = str(candidate.get("exchange_id") or "").strip()
+                # Distinct explicit IDs represent distinct exchanges. The
+                # content/timestamp fallback is only for legacy rows where at
+                # least one writer did not persist a canonical exchange ID.
+                # Same-sequence regenerated IDs are reconciled above.
+                if (
+                    exchange_id
+                    and candidate_exchange_id
+                    and exchange_id != candidate_exchange_id
+                ):
+                    continue
                 if not compatible(candidate, item):
                     continue
                 candidate_user = normalized(candidate.get("user"))
