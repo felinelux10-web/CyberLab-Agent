@@ -16,7 +16,12 @@ def test_session_index_deduplicates_legacy_ids_without_reordering(tmp_path, monk
         ),
         encoding="utf-8",
     )
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
     monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_SIGNATURE", None)
 
     index = session_state.get_session_index()
 
