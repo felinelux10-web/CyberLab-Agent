@@ -1069,3 +1069,76 @@ def test_reopened_dialogue_remains_owner_of_unqualified_followups(monkeypatch):
         {"kind": "number", "number": 71},
         dialogue_id,
     )
+
+
+def test_reopened_dialogue_history_question_routes_to_original_checkpoint(monkeypatch):
+    from lab_v4_dev.core.contracts import ContextLock
+
+    dialogue_id = "reopened-dialogue-inner-70"
+    checkpoint_id = "reopened-dialogue-checkpoint-70"
+    transcript = [
+        {
+            "session_id": dialogue_id,
+            "exchange_id": f"{dialogue_id}:1",
+            "exchange_index": 1,
+            "user": "ناقشنا الفن التشكيلي والنحت البارز.",
+            "assistant": "توقفنا عند تشكيل الجبس بالأدوات المنزلية.",
+            "target": "النحت البارز",
+            "intent": "personal_chat",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+        {
+            "session_id": dialogue_id,
+            "exchange_id": f"{dialogue_id}:2",
+            "exchange_index": 2,
+            "user": "أستخدم الجبس ثم أضيف الأسود والذهبي والأبيض والأزرق.",
+            "assistant": "وصلنا إلى طبقة الحماية النهائية الشفافة.",
+            "target": "النحت البارز",
+            "intent": "personal_chat",
+            "context_kind": "dialogue",
+            "conversation_domain": "general",
+        },
+    ]
+    memory = DialogueMemory(ContextStore())
+    assert memory.restore_snapshot(
+        {
+            "session_id": dialogue_id,
+            "last_topic": "النحت البارز",
+            "transcript_archive": transcript,
+            "exchange_archive": transcript,
+            "history": [],
+        },
+        explicit_saved_session=True,
+        checkpoint_session_id=checkpoint_id,
+    )
+
+    calls = []
+    def handle(_text, **kwargs):
+        calls.append(kwargs)
+        return {
+            "status": "success",
+            "intent": Intent.SESSION_RESTORE,
+            "source": "test_saved_session_owner",
+            "text": "محاور الجلسة المحفوظة: تشكيل الجبس، الأدوات المنزلية، التدرج اللوني، وطبقة الحماية.",
+            "executed": False,
+        }
+
+    manager = ConversationManager(
+        SimpleNamespace(context=ContextStore(), handle=handle),
+        memory,
+    )
+    manager.context_lock = ContextLock()
+
+    result = manager.process("ماهي اهم المحاور التي ناقشناها في الجلسة")
+
+    assert result["status"] == "success"
+    assert calls, "history follow-up must be dispatched to the saved-session owner"
+    parsed = calls[-1]["parsed"]
+    selector = parsed["session_selector"]
+    assert selector["kind"] == "id"
+    assert selector["session_id"] == checkpoint_id
+    assert calls[-1]["route_decision"].route == "L-SESSION"
+    assert calls[-1]["route_decision"].evidence_scope == "saved_session"
+    assert result["source"] == "test_saved_session_owner"
+    assert memory.active_restored_session()["session_id"] == dialogue_id
