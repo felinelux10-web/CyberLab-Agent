@@ -1865,6 +1865,19 @@ class ConversationManager:
         # while questions about the transcript itself are served from its archive.
         active_report_id = self._active_saved_report_owner_id()
         restored_checkpoint_id = self._active_restored_checkpoint_id()
+        restored_session = self._active_restored_session()
+        restored_dialogue_id = str(
+            (restored_session or {}).get("session_id") or ""
+        ).strip()
+        restored_context_owner_matches = (
+            not self.context_lock.active
+            or (
+                self.context_lock.reason == "live_dialogue_context"
+                and restored_dialogue_id
+                and str(self.context_lock.session_id or "").strip()
+                    == restored_dialogue_id
+            )
+        )
         if active_report_id:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
@@ -1916,7 +1929,7 @@ class ConversationManager:
                 self.active_report_topic_filter = None
                 if self.context_lock.reason == "saved_session_selection":
                     self.context_lock = ContextLock()
-        elif restored_checkpoint_id and not self.context_lock.active:
+        elif restored_checkpoint_id and restored_context_owner_matches:
             from lab_v4_dev.memory.session_state import session_route_contract
             explicit_session_selector = session_route_contract(user_input)
             same_session_reanchor = _matches_active_saved_session_reanchor(
