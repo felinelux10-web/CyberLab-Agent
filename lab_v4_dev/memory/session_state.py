@@ -4023,6 +4023,8 @@ def _build_dialogue_session_summary(data: dict, report_mode: str) -> str:
             item_session_id = str(item.get("session_id") or dialogue_session_id).strip()
             if item_session_id != dialogue_session_id:
                 continue
+            if _is_dialogue_control_text(item.get("user")):
+                continue
             if not item.get("response_failed") and str(
                 item.get("response_status") or ""
             ).casefold() not in {"error", "failed", "denied", "unsupported"}:
