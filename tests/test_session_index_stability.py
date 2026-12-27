@@ -81,7 +81,12 @@ def test_recent_sessions_are_ordered_by_update_time_not_numbering(tmp_path, monk
         ),
         encoding="utf-8",
     )
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
     monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_SIGNATURE", None)
 
     recent = session_state.get_recent_sessions()
 
