@@ -1014,32 +1014,37 @@ def test_json_sqlite_attach_reconciles_legacy_partial_exchange_identity(monkeypa
 
 
 def test_reopened_dialogue_remains_owner_of_unqualified_followups(monkeypatch):
-    from types import SimpleNamespace
     from lab_v4_dev.conversation.conversation_manager import (
         ConversationManager,
+        _is_saved_dialogue_history_followup,
         _matches_active_saved_report_followup,
         _matches_active_saved_session_reanchor,
     )
-    from lab_v4_dev.core.contracts import ContextLock
     from lab_v4_dev.memory import session_state
 
     dialogue_id = "restored-dialogue-inner-70"
     checkpoint_id = "restored-dialogue-outer-70"
-    manager = ConversationManager.__new__(ConversationManager)
-    manager.dialogue_memory = SimpleNamespace(
-        active_restored_session=lambda: {
+    memory = DialogueMemory(ContextStore())
+    assert memory.restore_snapshot(
+        {
             "session_id": dialogue_id,
-            "topic": "النحت البارز",
-        }
+            "last_topic": "النحت البارز",
+            "transcript_archive": [],
+        },
+        explicit_saved_session=True,
+        checkpoint_session_id=checkpoint_id,
     )
+    manager = ConversationManager.__new__(ConversationManager)
+    manager.dialogue_memory = memory
     manager.context_lock = ContextLock()
     manager.active_report_session_id = None
 
-    assert manager._active_saved_session_owner_id() == dialogue_id
-    assert _matches_active_saved_report_followup(
-        "ماهي اهم المحاور التي ناقشناها في الجلسة",
-        "none",
-    )
+    assert manager._active_saved_report_owner_id() == ""
+    assert manager._active_restored_checkpoint_id() == checkpoint_id
+    axes_question = "ماهي اهم المحاور التي ناقشناها في الجلسة"
+    assert _is_saved_dialogue_history_followup(axes_question)
+    assert _matches_active_saved_report_followup(axes_question, "none")
+    assert not _is_saved_dialogue_history_followup("اختصر أكثر")
 
     monkeypatch.setattr(
         session_state,
