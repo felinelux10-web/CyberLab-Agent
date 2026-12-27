@@ -2729,6 +2729,30 @@ def _is_dialogue_control_text(value: object) -> bool:
         word in text for word in session_words
     ):
         return True
+    # Reopen/re-anchor instructions often use natural phrasing rather than
+    # the literal verbs "restore" or "summarize". Keep these control turns in
+    # the transcript, but do not let them become semantic topics or stop points.
+    if (
+        any(marker in text for marker in (
+            "ليس الحوار الحالي", "لا تخرج عن سياق",
+            "ارجع الى هذا الموضوع", "ارجع لهذا الموضوع",
+            "نحن نناقش", "نتحدث على الجلسة",
+        ))
+        and any(word in text for word in session_words)
+    ):
+        return True
+    if (
+        re.search(
+            r"^(?:سنكمل|نكمل|نستكمل|سأكمل|افتح|انا قلت افتح|قلت افتح)\\b.*"
+            r"(?:جلسة|الجلسة|جلسه|الجلسه|حوار|الحوار)",
+            text,
+        )
+        and re.search(
+            r"(?:رقم\\s*\\d+|من اخر نقطة|من اخر ما توقفنا|اخر نقطة توقفنا)",
+            text,
+        )
+    ):
+        return True
     if any(phrase in text for phrase in (
         "ماذا كنا نقول في اخر جلسة", "ماذا كنا نقول في الجلسة السابقة",
         "كنا نتحدث في الجلسة السابقة", "كنا نتحدث في اخر جلسة",
