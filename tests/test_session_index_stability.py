@@ -46,7 +46,12 @@ def test_updating_session_metadata_does_not_change_its_number(tmp_path, monkeypa
         ),
         encoding="utf-8",
     )
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
     monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_SIGNATURE", None)
 
     session_state._append_recent_archive(
         {
