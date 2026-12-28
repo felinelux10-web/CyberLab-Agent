@@ -3360,6 +3360,26 @@ class ConversationManager:
             else:
                 transition = self._classify_context_transition(mode, candidate, text=user_input)
         if dialogue_choice:
+            # Reassert the resolved option after generic continuation logic;
+            # active-topic enrichment must not replace the selected item.
+            candidate = dict(candidate or {})
+            candidate.update({
+                "intent": Intent.PERSONAL_CHAT,
+                "target": dialogue_choice["text"],
+                "entity_type": "REFERENCE",
+                "conversation_domain": "general",
+                "conversation_act": "CONVERSATION_CONTINUATION",
+                "response_attributes": {
+                    **dict(candidate.get("response_attributes") or {}),
+                    "dialogue_choice_selection": {
+                        "number": dialogue_choice["number"],
+                        "text": dialogue_choice["text"],
+                        "source": dialogue_choice["source"],
+                    },
+                },
+                "semantic_pattern": "ASSISTANT_OPTION_SELECTION",
+                "source": "dialogue_option_reference",
+            })
             # A selected option is a continuation of the current exchange,
             # not a new topic and not a request for another clarification.
             transition = ContextTransition.CONTINUE
