@@ -2906,6 +2906,54 @@ class ConversationManager:
                 "semantic_pattern": "NAMED_DIALOGUE_TOPIC_RETURN",
                 "source": "named_dialogue_topic_return",
             })
+        # Resolve a short option reference against the immediately preceding
+        # assistant reply before generic intent/context routing can classify it
+        # as an isolated or incomplete message.
+        dialogue_choice = None
+        if self.dialogue_memory and not saved_session_request:
+            state = getattr(self.dialogue_memory, "state", None)
+            last_assistant = str(
+                getattr(state, "last_assistant_response", "") or ""
+            ).strip()
+            if not last_assistant:
+                session_id = str(getattr(state, "session_id", "") or "")
+                last_assistant = next(
+                    (
+                        str(turn.get("content") or "").strip()
+                        for turn in reversed(getattr(state, "history", []) or [])
+                        if isinstance(turn, dict)
+                        and turn.get("role") == "assistant"
+                        and str(turn.get("session_id") or "") == session_id
+                        and str(turn.get("content") or "").strip()
+                    ),
+                    "",
+                )
+            if last_assistant:
+                from lab_v4_dev.conversation.choice_resolver import (
+                    resolve_assistant_option_choice,
+                )
+                dialogue_choice = resolve_assistant_option_choice(
+                    user_input, last_assistant,
+                )
+        if dialogue_choice:
+            choice_attributes = dict(candidate.get("response_attributes") or {})
+            choice_attributes["dialogue_choice_selection"] = {
+                "number": dialogue_choice["number"],
+                "text": dialogue_choice["text"],
+                "source": dialogue_choice["source"],
+            }
+            candidate = dict(candidate or {})
+            candidate.update({
+                "intent": Intent.PERSONAL_CHAT,
+                "target": dialogue_choice["text"],
+                "entity_type": "REFERENCE",
+                "conversation_domain": "general",
+                "conversation_act": "CONVERSATION_CONTINUATION",
+                "response_attributes": choice_attributes,
+                "semantic_pattern": "ASSISTANT_OPTION_SELECTION",
+                "source": "dialogue_option_reference",
+            })
+
         ordinal_exchange = self._ordinal_dialogue_exchange(user_input)
         ordinal_exchange_target = str(
             (ordinal_exchange or {}).get("target")
@@ -3270,6 +3318,10 @@ class ConversationManager:
                 transition = ContextTransition.CONTINUE
             else:
                 transition = self._classify_context_transition(mode, candidate, text=user_input)
+        if dialogue_choice:
+            # A selected option is a continuation of the current exchange,
+            # not a new topic and not a request for another clarification.
+            transition = ContextTransition.CONTINUE
         if ordinal_exchange and ordinal_exchange_target:
             # The ordinal resolver has already selected an exact archived
             # exchange and promoted its target into the candidate. Preserve
@@ -3487,6 +3539,16 @@ class ConversationManager:
             if interrupted_recovery and interrupted_anchor
             else user_input
         )
+        if dialogue_choice:
+            # Keep the user's original turn for the transcript, but give the
+            # responder the exact option resolved from its preceding message.
+            resolved_input = (
+                f"{user_input}\n\n"
+                f"مرجع الاختيار المحسوم من ردك السابق: "
+                f"الاقتراح رقم {dialogue_choice['number']}: "
+                f"{dialogue_choice['text']}\n"
+                "تابع الحوار اعتمادًا على هذا الاختيار المحدد."
+            )
         parsed = candidate
         normalized_assistant_reply_query = self._normalize_transition_text(user_input)
         direct_assistant_reply_lookup = bool(
@@ -4972,7 +5034,7 @@ class ConversationManager:
             resolved_input,
             mode,
             parsed,
-            user_question=user_input,
+            user_question=resolved_input if dialogue_choice else user_input,
             chat_history=chat_history,
             context_transition=transition.value,
         )
