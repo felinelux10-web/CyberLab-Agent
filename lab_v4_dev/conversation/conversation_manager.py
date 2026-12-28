@@ -2097,24 +2097,27 @@ class ConversationManager:
         # unambiguously to an option in the immediately preceding assistant reply.
         early_dialogue_choice = None
         if self._is_fragmentary_turn(user_input):
-            if self.dialogue_memory:
+            if (
+                self.dialogue_memory
+                and not selected_saved_session_id
+                and not pending_saved_session_selection
+            ):
                 state = getattr(self.dialogue_memory, "state", None)
-                last_assistant = str(
-                    getattr(state, "last_assistant_response", "") or ""
-                ).strip()
-                if not last_assistant:
-                    session_id = str(getattr(state, "session_id", "") or "")
-                    last_assistant = next(
-                        (
-                            str(turn.get("content") or "").strip()
-                            for turn in reversed(getattr(state, "history", []) or [])
-                            if isinstance(turn, dict)
-                            and turn.get("role") == "assistant"
-                            and str(turn.get("session_id") or "") == session_id
-                            and str(turn.get("content") or "").strip()
-                        ),
-                        "",
-                    )
+                session_id = str(getattr(state, "session_id", "") or "")
+                latest_assistant_turn = next(
+                    (
+                        turn for turn in reversed(getattr(state, "history", []) or [])
+                        if isinstance(turn, dict)
+                        and turn.get("role") == "assistant"
+                        and str(turn.get("session_id") or "") == session_id
+                    ),
+                    None,
+                )
+                last_assistant = (
+                    str(latest_assistant_turn.get("content") or "").strip()
+                    if latest_assistant_turn is not None
+                    else str(getattr(state, "last_assistant_response", "") or "").strip()
+                )
                 if last_assistant:
                     from lab_v4_dev.conversation.choice_resolver import (
                         resolve_assistant_option_choice,
@@ -2937,24 +2940,28 @@ class ConversationManager:
         # assistant reply before generic intent/context routing can classify it
         # as an isolated or incomplete message.
         dialogue_choice = early_dialogue_choice
-        if dialogue_choice is None and self.dialogue_memory and not saved_session_request:
+        if (
+            dialogue_choice is None
+            and self.dialogue_memory
+            and not saved_session_request
+            and not selected_saved_session_id
+        ):
             state = getattr(self.dialogue_memory, "state", None)
-            last_assistant = str(
-                getattr(state, "last_assistant_response", "") or ""
-            ).strip()
-            if not last_assistant:
-                session_id = str(getattr(state, "session_id", "") or "")
-                last_assistant = next(
-                    (
-                        str(turn.get("content") or "").strip()
-                        for turn in reversed(getattr(state, "history", []) or [])
-                        if isinstance(turn, dict)
-                        and turn.get("role") == "assistant"
-                        and str(turn.get("session_id") or "") == session_id
-                        and str(turn.get("content") or "").strip()
-                    ),
-                    "",
-                )
+            session_id = str(getattr(state, "session_id", "") or "")
+            latest_assistant_turn = next(
+                (
+                    turn for turn in reversed(getattr(state, "history", []) or [])
+                    if isinstance(turn, dict)
+                    and turn.get("role") == "assistant"
+                    and str(turn.get("session_id") or "") == session_id
+                ),
+                None,
+            )
+            last_assistant = (
+                str(latest_assistant_turn.get("content") or "").strip()
+                if latest_assistant_turn is not None
+                else str(getattr(state, "last_assistant_response", "") or "").strip()
+            )
             if last_assistant:
                 from lab_v4_dev.conversation.choice_resolver import (
                     resolve_assistant_option_choice,
