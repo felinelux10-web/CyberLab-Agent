@@ -2093,10 +2093,37 @@ class ConversationManager:
             }, intent=Intent.STOP, route="L-SOCIAL")
 
         # Incomplete fragments must not inherit a prior continuation act or
-        # stale target. Asking for the missing text is read-only: do not append
-        # it to dialogue history, update the active topic, or call a provider.
+        # stale target. A bare numeral is the exception only when it resolves
+        # unambiguously to an option in the immediately preceding assistant reply.
+        early_dialogue_choice = None
         if self._is_fragmentary_turn(user_input):
-            return self._finalize_direct_result({
+            if self.dialogue_memory:
+                state = getattr(self.dialogue_memory, "state", None)
+                last_assistant = str(
+                    getattr(state, "last_assistant_response", "") or ""
+                ).strip()
+                if not last_assistant:
+                    session_id = str(getattr(state, "session_id", "") or "")
+                    last_assistant = next(
+                        (
+                            str(turn.get("content") or "").strip()
+                            for turn in reversed(getattr(state, "history", []) or [])
+                            if isinstance(turn, dict)
+                            and turn.get("role") == "assistant"
+                            and str(turn.get("session_id") or "") == session_id
+                            and str(turn.get("content") or "").strip()
+                        ),
+                        "",
+                    )
+                if last_assistant:
+                    from lab_v4_dev.conversation.choice_resolver import (
+                        resolve_assistant_option_choice,
+                    )
+                    early_dialogue_choice = resolve_assistant_option_choice(
+                        user_input, last_assistant,
+                    )
+            if not early_dialogue_choice:
+                return self._finalize_direct_result({
                 "status": "needs_clarification",
                 "intent": Intent.PERSONAL_CHAT,
                 "source": "conversation_manager",
@@ -2105,7 +2132,7 @@ class ConversationManager:
                     "اكتب الفكرة كاملة أو وضّح ما تريد متابعته."
                 ),
                 "executed": False,
-            }, intent=Intent.PERSONAL_CHAT, route="CLARIFY")
+                }, intent=Intent.PERSONAL_CHAT, route="CLARIFY")
 
         # Parse the current turn without any persistent NLU context first.
         # The transition decision below is the sole authority that may grant
@@ -2909,8 +2936,8 @@ class ConversationManager:
         # Resolve a short option reference against the immediately preceding
         # assistant reply before generic intent/context routing can classify it
         # as an isolated or incomplete message.
-        dialogue_choice = None
-        if self.dialogue_memory and not saved_session_request:
+        dialogue_choice = early_dialogue_choice
+        if dialogue_choice is None and self.dialogue_memory and not saved_session_request:
             state = getattr(self.dialogue_memory, "state", None)
             last_assistant = str(
                 getattr(state, "last_assistant_response", "") or ""
@@ -2936,6 +2963,20 @@ class ConversationManager:
                     user_input, last_assistant,
                 )
         if dialogue_choice:
+            raw_signal = dict(raw_signal or {})
+            raw_signal.update({
+                "conversation_domain": "general",
+                "conversation_act": "CONVERSATION_CONTINUATION",
+                "confidence": 0.98,
+                "response_attributes": {
+                    "dialogue_choice_selection": {
+                        "number": dialogue_choice["number"],
+                        "text": dialogue_choice["text"],
+                        "source": dialogue_choice["source"],
+                    }
+                },
+                "conversational": True,
+            })
             choice_attributes = dict(candidate.get("response_attributes") or {})
             choice_attributes["dialogue_choice_selection"] = {
                 "number": dialogue_choice["number"],
