@@ -44,7 +44,7 @@ SOUND_MAP = {
     "استعاده الجلسه": "استعادة الجلسة",
 }
 
-_ARTICLE_RE = re.compile(r"(?<!\\w)ال(?=\\w{2,})", flags=re.UNICODE)
+_ARTICLE_RE = re.compile(r"(?<!\w)ال(?=\w{2,})", flags=re.UNICODE)
 
 
 def _search_form(value: str) -> str:
@@ -73,7 +73,7 @@ def deep_normalize(text: str) -> str:
         key=len,
         reverse=True,
     ):
-        pattern = r"(?<!\w)" + re.escape(normalize(wrong)) + r"(?!\w)"
+        pattern = r"(?<!\w)" + re.escape(_search_form(wrong)) + r"(?!\w)"
         result = re.sub(
             pattern,
             _search_form(SOUND_MAP[wrong]),
