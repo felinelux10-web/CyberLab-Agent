@@ -28,19 +28,12 @@ SOUND_MAP = {
     # Common Arabic keyboard/phonetic errors observed in dialogue and
     # saved-session requests.
     "جلصة": "جلسة",
-    "جلسته": "جلسته",
     "ىقم": "رقم",
     "ناذا": "ماذا",
     "ملهص": "ملخص",
-    "ملخص": "ملخص",
     "اصترجع": "استرجع",
-    "استرجاع": "استرجاع",
-    "استرجاعه": "استرجاعه",
-    "استرجع": "استرجع",
     "الجلسه": "الجلسة",
-    "الجلسات": "الجلسات",
     "الذاكره": "الذاكرة",
-    "ذاكره": "ذاكرة",
     "المحفوضه": "المحفوظة",
     "محفوضه": "محفوظة",
     "المحفوض": "المحفوظ",
@@ -48,28 +41,13 @@ SOUND_MAP = {
     "ابحت": "ابحث",
     "البحت": "البحث",
     "بحت": "بحث",
-    "استعد": "استرجع",
-    "استعاده": "استعادة",
     "استعاده الجلسه": "استعادة الجلسة",
 }
 
-# Canonical token aliases are applied only to complete tokens. This avoids
-# changing unrelated words that merely contain the same character sequence.
 _TOKEN_ALIASES = {
-    "جلصة": "جلسة",
-    "ىقم": "رقم",
-    "ناذا": "ماذا",
-    "ملهص": "ملخص",
-    "اصترجع": "استرجع",
-    "الجلسه": "الجلسة",
-    "الذاكره": "الذاكرة",
-    "المحفوضه": "المحفوظة",
-    "محفوضه": "محفوظة",
-    "المحفوض": "المحفوظ",
-    "محفوض": "محفوظ",
-    "ابحت": "ابحث",
-    "البحت": "البحث",
-    "بحت": "بحث",
+    normalize(key): normalize(value)
+    for key, value in SOUND_MAP.items()
+    if " " not in key
 }
 _TOKEN_RE = re.compile(r"[\w]+|[^\w\s]+|\s+", flags=re.UNICODE)
 
@@ -78,8 +56,7 @@ def deep_normalize(text: str) -> str:
     """Return a typo-tolerant search/matching form of Arabic text."""
     result = normalize(str(text or ""))
     tokens = _TOKEN_RE.findall(result)
-    corrected = [_TOKEN_ALIASES.get(token, token) for token in tokens]
-    result = "".join(corrected)
+    result = "".join(_TOKEN_ALIASES.get(token, token) for token in tokens)
 
     # Multi-word aliases are applied longest-first and only at token
     # boundaries. Single-token aliases above are handled without substrings.
