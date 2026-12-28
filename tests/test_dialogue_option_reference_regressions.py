@@ -19,6 +19,8 @@ ASSISTANT_OPTIONS = """يمكننا المتابعة بأحد الاقتراحا
         ("اختيار رقم ٢", 2),
         ("1", 1),
         ("الثاني", 2),
+        ("ما هو الاقتراح الثالث؟", 3),
+        ("اختر الخيار الثالث", 3),
     ],
 )
 def test_resolves_short_choice_against_immediately_previous_assistant_options(
@@ -46,6 +48,16 @@ def test_does_not_guess_when_previous_assistant_reply_has_no_option_list():
 
 def test_does_not_guess_when_selected_option_is_out_of_range():
     assert resolve_assistant_option_choice("اقتراح 4", ASSISTANT_OPTIONS) is None
+
+
+def test_does_not_treat_a_numbered_procedure_as_an_option_list():
+    procedural_reply = (
+        "خطوات تنفيذ العمل:\\n"
+        "1. افحص المدخلات.\\n"
+        "2. تحقق من النتيجة.\\n"
+        "3. احفظ التقرير."
+    )
+    assert resolve_assistant_option_choice("اقتراح 3", procedural_reply) is None
 
 
 def test_does_not_resolve_unrelated_numeric_question_as_a_choice():
