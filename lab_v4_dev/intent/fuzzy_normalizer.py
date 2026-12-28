@@ -44,11 +44,17 @@ SOUND_MAP = {
     "استعاده الجلسه": "استعادة الجلسة",
 }
 
-_TOKEN_ALIASES = {
-    normalize(key): normalize(value)
-    for key, value in SOUND_MAP.items()
-    if " " not in key
-}
+_TOKEN_ALIASES = {}
+for _alias, _canonical in SOUND_MAP.items():
+    if " " in _alias:
+        continue
+    _alias = normalize(_alias)
+    _canonical = normalize(_canonical)
+    _TOKEN_ALIASES[_alias] = _canonical
+    # Arabic speakers may attach the definite article to the same token.
+    # Preserve it in the normalized result instead of deleting it globally.
+    if not _alias.startswith("ال"):
+        _TOKEN_ALIASES["ال" + _alias] = "ال" + _canonical
 _TOKEN_RE = re.compile(r"[\w]+|[^\w\s]+|\s+", flags=re.UNICODE)
 
 
