@@ -68,9 +68,9 @@ def test_bare_number_is_accepted_only_when_the_previous_reply_offered_options(mo
     memory = DialogueMemory(context)
     session_id = memory.state.session_id
     assistant_reply = (
-        "اختر أحد الاقتراحات التالية:\\n"
-        "1. إصلاح التطبيع.\\n"
-        "2. إصلاح ربط السياق.\\n"
+        "اختر أحد الاقتراحات التالية:\n"
+        "1. إصلاح التطبيع.\n"
+        "2. إصلاح ربط السياق.\n"
         "3. اختبار استمرار الحوار."
     )
     memory.state.last_assistant_response = assistant_reply
