@@ -12,7 +12,7 @@ from lab_v4_dev.intent.normalizer import normalize
         ("ة ک ڪ", "ه ك ك"),
         ("مُحَمَّد", "محمد"),
         ("كلمةـممتدة", "كلمه ممتده".replace(" ", "")),
-        ("  نص\n\t  آخر  ", "نص آخر"),
+        ("  نص\n\t  آخر  ", "نص اخر"),
     ],
 )
 def test_shared_normalizer_folds_arabic_unicode_without_semantic_guessing(raw, expected):
