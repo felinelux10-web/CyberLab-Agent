@@ -52,9 +52,9 @@ def test_does_not_guess_when_selected_option_is_out_of_range():
 
 def test_does_not_treat_a_numbered_procedure_as_an_option_list():
     procedural_reply = (
-        "خطوات تنفيذ العمل:\\n"
-        "1. افحص المدخلات.\\n"
-        "2. تحقق من النتيجة.\\n"
+        "خطوات تنفيذ العمل:\n"
+        "1. افحص المدخلات.\n"
+        "2. تحقق من النتيجة.\n"
         "3. احفظ التقرير."
     )
     assert resolve_assistant_option_choice("اقتراح 3", procedural_reply) is None
