@@ -114,6 +114,14 @@ def resolve_assistant_option_choice(user_text: str, assistant_text: str) -> dict
     options = _parse_options(assistant_text)
     if not options:
         return None
+    normalized_reply = str(assistant_text or "").casefold()
+    choice_frame = any(marker in normalized_reply for marker in (
+        "اقتراح", "اقتراحات", "خيار", "خيارات", "اختيار",
+        "بديل", "بدائل", "اختر", "اختار",
+        "option", "options", "alternative", "alternatives", "choose",
+    ))
+    if not choice_frame:
+        return None
     number = _selected_number(user_text)
     if number is None or number not in options:
         return None
