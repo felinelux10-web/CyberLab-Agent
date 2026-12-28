@@ -44,23 +44,25 @@ SOUND_MAP = {
     "استعاده الجلسه": "استعادة الجلسة",
 }
 
-_TOKEN_ALIASES = {}
-for _alias, _canonical in SOUND_MAP.items():
-    if " " in _alias:
-        continue
-    _alias = normalize(_alias)
-    _canonical = normalize(_canonical)
-    _TOKEN_ALIASES[_alias] = _canonical
-    # Arabic speakers may attach the definite article to the same token.
-    # Preserve it in the normalized result instead of deleting it globally.
-    if not _alias.startswith("ال"):
-        _TOKEN_ALIASES["ال" + _alias] = "ال" + _canonical
+_ARTICLE_RE = re.compile(r"(?<!\\w)ال(?=\\w{2,})", flags=re.UNICODE)
+
+
+def _search_form(value: str) -> str:
+    """Fold the Arabic definite article for fuzzy search only."""
+    return _ARTICLE_RE.sub("", normalize(value))
+
+
+_TOKEN_ALIASES = {
+    _search_form(key): _search_form(value)
+    for key, value in SOUND_MAP.items()
+    if " " not in key
+}
 _TOKEN_RE = re.compile(r"[\w]+|[^\w\s]+|\s+", flags=re.UNICODE)
 
 
 def deep_normalize(text: str) -> str:
     """Return a typo-tolerant search/matching form of Arabic text."""
-    result = normalize(str(text or ""))
+    result = _search_form(str(text or ""))
     tokens = _TOKEN_RE.findall(result)
     result = "".join(_TOKEN_ALIASES.get(token, token) for token in tokens)
 
@@ -74,7 +76,7 @@ def deep_normalize(text: str) -> str:
         pattern = r"(?<!\w)" + re.escape(normalize(wrong)) + r"(?!\w)"
         result = re.sub(
             pattern,
-            normalize(SOUND_MAP[wrong]),
+            _search_form(SOUND_MAP[wrong]),
             result,
             flags=re.UNICODE,
         )
