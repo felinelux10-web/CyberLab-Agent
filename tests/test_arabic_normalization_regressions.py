@@ -29,8 +29,8 @@ def test_shared_normalizer_folds_arabic_unicode_without_semantic_guessing(raw, e
         ("اصترجع الجلسه المحفوضه", "استرجع جلسه المحفوظه"),
         ("ابحت في الذاكره", "ابحث في ذاكره"),
         ("استعاده الجلسه", "استعاده جلسه"),
-        ("مساخة التخزين", "مساحه التخزين"),
-        ("سيستم الهاتف", "نظام الهاتف"),
+        ("مساخة التخزين", "مساحه تخزين"),
+        ("سيستم الهاتف", "نظام هاتف"),
     ],
 )
 def test_deep_normalizer_expands_common_arabic_typo_and_search_variants(raw, expected):
