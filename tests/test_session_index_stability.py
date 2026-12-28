@@ -138,7 +138,12 @@ def test_partial_topic_search_finds_broader_saved_dialogue_title(tmp_path, monke
         ),
         encoding="utf-8",
     )
+    details_dir = tmp_path / "sessions"
+    details_dir.mkdir()
     monkeypatch.setattr(session_state, "_archive_file", lambda: str(archive_path))
+    monkeypatch.setattr(session_state, "_details_dir", lambda: str(details_dir))
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_ATTEMPTED", False)
+    monkeypatch.setattr(session_state, "_SESSION_INDEX_RECOVERY_SIGNATURE", None)
 
     results = session_state.search_sessions("الفن التجريدي", limit=5)
 
