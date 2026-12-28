@@ -30,6 +30,5 @@ def normalize(text: str) -> str:
     value = value.translate(_ARABIC_CHAR_MAP)
     value = _DIACRITICS_RE.sub("", value)
     value = value.replace("\u0640", "")
-    value = _ARTICLE_RE.sub("", value)
     value = _SPACE_RE.sub(" ", value).strip()
     return value
