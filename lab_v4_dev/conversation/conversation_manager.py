@@ -8822,7 +8822,11 @@ class ConversationManager:
                 if isinstance(gateway_error, dict)
                 else ""
             )
-            if isinstance(gateway_error, dict) and provider_name:
+            if (
+                isinstance(gateway_error, dict)
+                and provider_name
+                and provider_name.casefold() != "gateway"
+            ):
                 error_code = str(gateway_error.get("code") or "PROVIDER_FAILURE")
                 provider_chain = (
                     result.get("provider_chain", [])
@@ -8839,8 +8843,8 @@ class ConversationManager:
                     "intent": (parsed or {}).get("intent", mode.lower()),
                     "target": (parsed or {}).get("target") or "",
                     "text": (
-                        f"تعذر إكمال الطلب عبر المزوّد {provider_name} ({error_code}). "
-                        "لم تكتمل الإجابة؛ وهذا لا يثبت غياب أدلة المشروع."
+                        f"تعذر الاتصال بالمزوّد {provider_name} ({error_code}). "
+                        "لم تكتمل الإجابة؛ وهذا الخطأ لا يعني أن أدلة المشروع غير موجودة."
                     ),
                     "mode": mode,
                     "source": "provider_gateway",
