@@ -8810,6 +8810,45 @@ class ConversationManager:
                 else None
             )
 
+            # A provider failure is an execution failure, not evidence that the
+            # local project index lacks the requested information.
+            if isinstance(gateway_error, dict):
+                error_code = str(gateway_error.get("code") or "PROVIDER_FAILURE")
+                provider_name = str(
+                    gateway_error.get("provider")
+                    or (result.get("provider_used") if isinstance(result, dict) else "")
+                    or "unknown"
+                )
+                provider_chain = (
+                    result.get("provider_chain", [])
+                    if isinstance(result, dict)
+                    else []
+                )
+                provider_model = (
+                    result.get("model")
+                    if isinstance(result, dict)
+                    else None
+                )
+                return {
+                    "status": "provider_error",
+                    "intent": (parsed or {}).get("intent", mode.lower()),
+                    "target": (parsed or {}).get("target") or "",
+                    "text": (
+                        f"تعذر الاتصال بالمزوّد {provider_name} ({error_code}). "
+                        "لم تكتمل الإجابة؛ وهذا الخطأ لا يعني أن أدلة المشروع غير موجودة."
+                    ),
+                    "mode": mode,
+                    "source": "provider_gateway",
+                    "provider_used": provider_name,
+                    "provider_chain": list(provider_chain or []),
+                    "model": provider_model,
+                    "error": {
+                        "code": error_code,
+                        "provider": provider_name,
+                    },
+                    "executed": False,
+                }
+
             # Project-scoped questions remain owned by local project knowledge
             # when generation is unavailable. Return an explicit evidence gap
             # instead of an opaque provider error or an invented file description.
