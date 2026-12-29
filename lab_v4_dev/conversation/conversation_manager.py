@@ -8810,15 +8810,20 @@ class ConversationManager:
                 else None
             )
 
-            # A provider failure is an execution failure, not evidence that the
-            # local project index lacks the requested information.
-            if isinstance(gateway_error, dict):
-                error_code = str(gateway_error.get("code") or "PROVIDER_FAILURE")
-                provider_name = str(
+            # Report a concrete upstream failure only when the gateway identifies
+            # the provider that actually failed. Generic "no provider" and local
+            # recovery cases retain their established dialogue behavior.
+            provider_name = (
+                str(
                     gateway_error.get("provider")
                     or (result.get("provider_used") if isinstance(result, dict) else "")
-                    or "unknown"
-                )
+                    or ""
+                ).strip()
+                if isinstance(gateway_error, dict)
+                else ""
+            )
+            if isinstance(gateway_error, dict) and provider_name:
+                error_code = str(gateway_error.get("code") or "PROVIDER_FAILURE")
                 provider_chain = (
                     result.get("provider_chain", [])
                     if isinstance(result, dict)
@@ -8834,8 +8839,8 @@ class ConversationManager:
                     "intent": (parsed or {}).get("intent", mode.lower()),
                     "target": (parsed or {}).get("target") or "",
                     "text": (
-                        f"تعذر الاتصال بالمزوّد {provider_name} ({error_code}). "
-                        "لم تكتمل الإجابة؛ وهذا الخطأ لا يعني أن أدلة المشروع غير موجودة."
+                        f"تعذر إكمال الطلب عبر المزوّد {provider_name} ({error_code}). "
+                        "لم تكتمل الإجابة؛ وهذا لا يثبت غياب أدلة المشروع."
                     ),
                     "mode": mode,
                     "source": "provider_gateway",
